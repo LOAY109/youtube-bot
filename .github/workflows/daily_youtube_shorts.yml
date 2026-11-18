@@ -1,4 +1,4 @@
-# سير عمل GitHub Actions للإنتاج والنشر اليومي التلقائي الاحترافي على يوتيوب
+# سير عمل GitHub Actions لاستوديو الذكاء الاصطناعي الاحترافي (HTML5 30fps + ElevenLabs + Nano Banana)
 
 name: Daily YouTube Shorts Auto-Producer & Uploader
 
@@ -14,32 +14,25 @@ permissions:
 jobs:
   produce-and-upload:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
 
     steps:
       - name: 1. سحب ملفات المستودع (Checkout Repository)
         uses: actions/checkout@v4
 
-      - name: 2. تجهيز الخط العربي السريع (Install Lightweight Arabic Font)
-        run: |
-          sudo apt-get update -qq
-          if ! command -v ffmpeg >/dev/null 2>&1; then
-            sudo apt-get install -y -qq ffmpeg
-          fi
-          sudo apt-get install -y -qq --no-install-recommends fonts-hosny-amiri
-
-      - name: 3. إعداد بيئة بايثون (Set up Python 3.11)
+      - name: 2. إعداد بيئة بايثون (Set up Python 3.11)
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
           cache: 'pip'
 
-      - name: 4. تثبيت المكتبات البرمجية (Install Dependencies)
+      - name: 3. تثبيت المكتبات ومتصفح الريندر Chromium (Install Dependencies & Playwright)
         run: |
           python -m pip install --upgrade pip -q
           pip install -r requirements.txt -q
+          playwright install chromium
 
-      - name: 5. إنتاج المقطع الاحترافي ورفعه إلى يوتيوب (Produce & Upload Pro Short)
+      - name: 4. إنتاج المقطع الاحترافي ورفعه إلى يوتيوب (Produce Pro AI Short & Upload)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
@@ -47,15 +40,13 @@ jobs:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
-          FISH_AUDIO_API_KEY: ${{ secrets.FISH_AUDIO_API_KEY }}
-          FISH_AUDIO_VOICE_ID: ${{ secrets.FISH_AUDIO_VOICE_ID }}
         run: |
           python main.py
 
-      - name: 6. تحديث سجل الأفكار المنشورة لمنع التكرار (Update Published History)
+      - name: 5. تحديث سجل الأفكار المنشورة لمنع التكرار (Update Published History)
         run: |
           git config --local user.email "actions@github.com"
           git config --local user.name "YouTube Auto Bot"
           git add history.json || true
-          git diff --staged --quiet || git commit -m "chore: record new published YouTube Short [skip ci]"
+          git diff --staged --quiet || git commit -m "chore: record new published AI Short [skip ci]"
           git push || true

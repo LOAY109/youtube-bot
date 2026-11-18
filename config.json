@@ -1,19 +1,29 @@
 {
-  "channel_niche": "معلومات تقنية وذكاء اصطناعي وغرائب مستقبلية بأسلوب فيروسي سريع",
-  "Target_Audience": "الجمهور العربي في السعودية والخليج",
+  "channel_niche": "أحدث تطورات وإطلاقات نماذج الذكاء الاصطناعي اليومية (تغطية عاجلة ومباشرة)",
+  "target_audience": "الجمهور العربي والسعودي المهتم بالذكاء الاصطناعي والتقنية",
   "privacy_status": "public",
   "category_id": "28",
   "made_for_kids": false,
   "default_language": "ar",
-  "enable_trending_research": true,
-  "enable_ai_backgrounds": true,
-  "enable_ambient_music": true,
+  "strict_elevenlabs_only": true,
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
   "voice": {
-    "provider": "elevenlabs_first",
     "elevenlabs_voice_id": "pNInz6obpgDQGcFmaJgB",
     "elevenlabs_model_id": "eleven_multilingual_v2",
-    "fish_audio_model": "s2.1-pro-free",
-    "edge_tts_voice": "ar-SA-HamedNeural",
-    "edge_tts_rate": "+8%"
+    "stability": 0.45,
+    "similarity_boost": 0.78,
+    "style": 0.35
+  },
+  "visuals": {
+    "use_real_news_images": true,
+    "use_nano_banana_generation": true,
+    "nano_banana_models": [
+      "gemini-nano-banana-2.1",
+      "gemini-3.1-flash-image",
+      "gemini-2.5-flash-image"
+    ],
+    "fallback_image_gen": true
   }
 }

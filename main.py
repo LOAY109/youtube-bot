@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-استوديو أتمتة قناة يوتيوب الاحترافي (بحث الترندات + ElevenLabs + شخصيات وهوية ثابتة + مونتاج FFmpeg + رفع YouTube Data API v3)
+استوديو أتمتة قناة أخبار الذكاء الاصطناعي الاحترافي (v2.0)
+- رصد مباشر لأحدث إطلاقات وتحديثات الذكاء الاصطناعي اليومية
+- جلب صور حقيقية من أخبار الإطلاق + توليد صور عبر Nano Banana (Gemini Image)
+- تعليق صوتي حصري من ElevenLabs (eleven_multilingual_v2)
+- مونتاج موشن جرافيك حقيقي 30fps بدقة 1080x1920 عبر Chromium HTML5/CSS3/SVG (نص عربي RTL أصلي 100% بدون أي انعكاس)
+- رفع تلقائي عبر YouTube Data API v3
 """
 
-import asyncio
+import base64
 import io
 import json
 import os
@@ -17,10 +22,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Any, Optional
 
-import arabic_reshaper
-from bidi.algorithm import get_display
+from bs4 import BeautifulSoup
 from mutagen.mp3 import MP3
-from PIL import Image, ImageDraw, ImageFont, ImageFilter
+from PIL import Image
+from playwright.sync_api import sync_playwright
 import requests
 
 from google.oauth2.credentials import Credentials
@@ -32,13 +37,11 @@ from googleapiclient.http import MediaFileUpload
 
 ROOT_DIR = Path(__file__).resolve().parent
 BUILD_DIR = ROOT_DIR / "build_output"
-ASSETS_DIR = ROOT_DIR / "assets"
+STUDIO_TEMPLATE = ROOT_DIR / "studio" / "template.html"
 HISTORY_FILE = ROOT_DIR / "history.json"
 CONFIG_FILE = ROOT_DIR / "config.json"
-BLUEPRINT_FILE = ROOT_DIR / "channel_blueprint.json"
 
 BUILD_DIR.mkdir(parents=True, exist_ok=True)
-ASSETS_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def load_json_file(path: Path, default: Dict[str, Any]) -> Dict[str, Any]:
@@ -52,25 +55,20 @@ def load_json_file(path: Path, default: Dict[str, Any]) -> Dict[str, Any]:
 
 def load_config() -> Dict[str, Any]:
     return load_json_file(CONFIG_FILE, {
-        "channel_niche": "معلومات تقنية وذكاء اصطناعي سريعة ومدهشة",
+        "channel_niche": "أحدث تطورات وإطلاقات نماذج الذكاء الاصطناعي اليومية",
         "privacy_status": "public",
         "category_id": "28",
         "made_for_kids": False,
-        "enable_trending_research": True,
-        "enable_ai_backgrounds": True,
-        "enable_ambient_music": True,
+        "default_language": "ar",
+        "strict_elevenlabs_only": True,
+        "fps": 30,
+        "width": 1080,
+        "height": 1920,
         "voice": {
-            "provider": "elevenlabs_first",
             "elevenlabs_voice_id": "pNInz6obpgDQGcFmaJgB",
-            "elevenlabs_model_id": "eleven_multilingual_v2",
-            "edge_tts_voice": "ar-SA-HamedNeural",
-            "edge_tts_rate": "+8%"
+            "elevenlabs_model_id": "eleven_multilingual_v2"
         }
     })
-
-
-def load_blueprint() -> Dict[str, Any]:
-    return load_json_file(BLUEPRINT_FILE, {})
 
 
 def load_history() -> List[str]:
@@ -84,63 +82,147 @@ def save_to_history(video_id: str, script_data: Dict[str, Any]) -> None:
         "video_id": video_id,
         "title": script_data.get("title", ""),
         "topic": script_data.get("topic", ""),
-        "inspired_by_trend": script_data.get("trend_source", ""),
+        "news_source": script_data.get("news_source", ""),
         "published_at": datetime.now(timezone.utc).isoformat(),
         "youtube_url": f"https://www.youtube.com/shorts/{video_id}"
     })
     HISTORY_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def fetch_trending_shorts_topics(niche: str) -> List[str]:
+def fetch_breaking_ai_news() -> List[Dict[str, str]]:
     """
-    البحث عن أكثر المواضيع والترندات انتشاراً اليوم في التقنية والذكاء الاصطناعي والعلوم
-    من Google News RSS العالمية والعربية لاستلهام أفكار YouTube Shorts فيروسية.
+    رصد أحدث إطلاقات وتحديثات نماذج الذكاء الاصطناعي اليومية من مصادر عالمية موثوقة
+    مع استخراج روابط المقالات للبحث عن صورها الحقيقية.
     """
-    topics: List[str] = []
-    rss_urls = [
-        "https://news.google.com/rss/search?q=artificial+intelligence+OR+viral+tech+shorts&hl=en-US&gl=US&ceid=US:en",
-        "https://news.google.com/rss/search?q=%D8%AA%D9%82%D9%86%D9%8A%D8%A9+%D8%A3%D9%88+%D8%B0%D9%83%D8%A7%D8%A1+%D8%A7%D8%B5%D8%B7%D9%86%D8%A7%D8%B9%D9%8A&hl=ar&gl=SA&ceid=SA:ar",
+    feeds = [
+        "https://news.google.com/rss/search?q=(OpenAI+OR+Gemini+OR+Claude+OR+DeepSeek+OR+Anthropic+OR+Meta+AI+OR+Grok)+new+model+OR+update+when:2d&hl=en-US&gl=US&ceid=US:en",
+        "https://techcrunch.com/category/artificial-intelligence/feed/",
+        "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
     ]
-    for url in rss_urls:
+    articles: List[Dict[str, str]] = []
+    headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"}
+
+    for url in feeds:
         try:
-            resp = requests.get(url, timeout=12, headers={"User-Agent": "Mozilla/5.0"})
-            if resp.status_code == 200:
-                root = ET.fromstring(resp.text)
-                for item in root.findall(".//item/title")[:8]:
-                    if item.text:
-                        topics.append(item.text.strip())
+            resp = requests.get(url, timeout=12, headers=headers)
+            if resp.status_code != 200:
+                continue
+            root = ET.fromstring(resp.text)
+            for item in root.findall(".//item")[:6]:
+                title = (item.findtext("title") or "").strip()
+                link = (item.findtext("link") or "").strip()
+                if title:
+                    articles.append({"title": title, "link": link})
         except Exception:
             continue
-    return topics[:12]
+    return articles[:14]
 
 
-def get_ranked_gemini_models(api_key: str) -> List[str]:
-    """ترتيب كل نماذج Gemini المتاحة (بما فيها lite و pro) لتجنب الفشل وقت الضغط."""
-    list_url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
-    resp = requests.get(list_url, timeout=25)
-    resp.raise_for_status()
-    models = resp.json().get("models", [])
+def extract_og_image_from_url(url: str) -> Optional[bytes]:
+    """جلب الصورة الرسمية الحقيقية (og:image) من مقال الخبر إن توفرت بجودة عالية."""
+    if not url or "news.google.com" in url:
+        return None
+    try:
+        headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"}
+        resp = requests.get(url, timeout=10, headers=headers, allow_redirects=True)
+        if resp.status_code != 200:
+            return None
+        soup = BeautifulSoup(resp.text, "html.parser")
+        meta = soup.find("meta", property="og:image") or soup.find("meta", attrs={"name": "twitter:image"})
+        if not meta or not meta.get("content"):
+            return None
+        img_url = meta["content"].strip()
+        if not img_url.startswith("http"):
+            return None
+        img_resp = requests.get(img_url, timeout=12, headers=headers)
+        if img_resp.status_code == 200 and len(img_resp.content) > 25000:
+            im = Image.open(io.BytesIO(img_resp.content))
+            if im.width >= 600 and im.height >= 400:
+                return img_resp.content
+    except Exception:
+        pass
+    return None
 
-    excluded = ("embedding", "vision", "tts", "image", "aqa", "bison", "gecko", "robotics", "computer-use")
-    valid = [
-        m["name"] for m in models
-        if "generateContent" in m.get("supportedGenerationMethods", [])
-        and "gemini" in m.get("name", "").lower()
-        and not any(bad in m.get("name", "").lower() for bad in excluded)
-    ]
 
-    def score_model(name: str) -> tuple:
-        low = name.lower()
-        is_exp = any(k in low for k in ("exp", "preview", "thinking"))
-        is_20_or_15 = any(k in low for k in ("2.0-flash", "1.5-flash", "2.5-flash"))
-        is_flash = "flash" in low
-        return (
-            0 if (is_20_or_15 and not is_exp) else (1 if (is_flash and not is_exp) else (2 if is_flash else 3)),
-            1 if is_exp else 0,
-            name
-        )
+def generate_image_nano_banana(prompt: str, config: Dict[str, Any]) -> Optional[bytes]:
+    """
+    توليد صورة سينمائية عالية الدقة عبر نماذج Nano Banana الرسمية في Gemini API
+    (gemini-nano-banana-2.1 / gemini-3.1-flash-image / gemini-2.5-flash-image).
+    """
+    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if not api_key:
+        return None
 
-    return sorted(valid, key=score_model)
+    models = config.get("visuals", {}).get(
+        "nano_banana_models",
+        ["gemini-nano-banana-2.1", "gemini-3.1-flash-image", "gemini-2.5-flash-image"]
+    )
+    payload = {
+        "contents": [{"parts": [{"text": f"Create a dramatic, ultra-clean editorial tech visual (no text, no watermarks): {prompt}"}]}],
+        "generationConfig": {"responseModalities": ["IMAGE"]}
+    }
+    for model in models:
+        try:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={api_key}"
+            resp = requests.post(url, json=payload, timeout=35)
+            if resp.status_code != 200:
+                continue
+            parts = resp.json().get("candidates", [{}])[0].get("content", {}).get("parts", [])
+            for part in parts:
+                inline = part.get("inlineData") or part.get("inline_data")
+                if inline and inline.get("data"):
+                    print(f"   [Nano Banana] تم توليد صورة المشهد عبر {model}")
+                    return base64.b64decode(inline["data"])
+        except Exception:
+            continue
+    return None
+
+
+def generate_image_fallback(prompt: str) -> Optional[bytes]:
+    """توليد صورة سينمائية احتياطية مجانية في حال عدم توفر رصيد مدفوع لـ Nano Banana."""
+    try:
+        encoded = urllib.parse.quote(f"{prompt}, cinematic dark tech lighting, ultra sharp 8k, no text, no watermark")
+        url = f"https://image.pollinations.ai/prompt/{encoded}?width=1080&height=1080&nologo=true&seed={int(time.time() * 100) % 99999}"
+        resp = requests.get(url, timeout=35)
+        if resp.status_code == 200 and len(resp.content) > 15000:
+            return resp.content
+    except Exception:
+        pass
+    return None
+
+
+def prepare_scene_image_data_uri(scene: Dict[str, Any], news_images: List[bytes], scene_idx: int, config: Dict[str, Any]) -> str:
+    """
+    تجهيز صورة المشهد بأفضل مصدر متاح:
+    - المشهد الأول يستخدم صورة الخبر الحقيقية إن وجدت
+    - بقية المشاهد تستخدم Nano Banana ثم المولد الاحتياطي ثم خلفية متدرجة
+    """
+    img_bytes: Optional[bytes] = None
+    if scene_idx == 0 and news_images:
+        img_bytes = news_images[0]
+        print("   [صورة حقيقية] استخدام الصورة الرسمية للخبر في المشهد الأول")
+    elif scene_idx == 1 and len(news_images) > 1:
+        img_bytes = news_images[1]
+        print("   [صورة حقيقية] استخدام صورة حقيقية ثانية في المشهد الثاني")
+
+    if img_bytes is None and config.get("visuals", {}).get("use_nano_banana_generation", True):
+        img_bytes = generate_image_nano_banana(scene.get("image_prompt", "futuristic AI technology"), config)
+
+    if img_bytes is None:
+        img_bytes = generate_image_fallback(scene.get("image_prompt", "futuristic AI technology"))
+
+    if img_bytes is not None:
+        im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
+        buf = io.BytesIO()
+        im.save(buf, format="JPEG", quality=90)
+        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+        return f"data:image/jpeg;base64,{b64}"
+
+    # خلفية داكنة متدرجة احتياطية كآخر خيار
+    im = Image.new("RGB", (1080, 1080), (14, 23, 42))
+    buf = io.BytesIO()
+    im.save(buf, format="JPEG", quality=85)
+    return f"data:image/jpeg;base64,{base64.b64encode(buf.getvalue()).decode('ascii')}"
 
 
 def extract_json_object(raw_text: str) -> Dict[str, Any]:
@@ -153,439 +235,276 @@ def extract_json_object(raw_text: str) -> Dict[str, Any]:
     return json.loads(cleaned)
 
 
-def build_script_prompt(config: Dict[str, Any], blueprint: Dict[str, Any], past_titles: List[str], trends: List[str]) -> str:
-    niche = config.get("channel_niche", "معلومات تقنية وذكاء اصطناعي")
+def generate_breaking_ai_script(config: Dict[str, Any], past_titles: List[str], articles: List[Dict[str, str]]) -> Dict[str, Any]:
+    """توليد سكربت عربي فيروسي لأهم حدث ذكاء اصطناعي اليوم مع بديل تلقائي ضد أخطاء 503."""
     avoid_list = "، ".join(past_titles[-25:]) if past_titles else "لا توجد مقاطع سابقة"
-    trends_text = "\n- ".join(trends) if trends else "ابحث عن أحدث وأغرب ابتكار تقني أو علمي رائج عالمياً الآن"
+    news_lines = "\n".join([f"- {a['title']}" for a in articles]) if articles else "- أحدث إطلاقات نماذج الذكاء الاصطناعي اليوم"
 
-    return f"""أنت مخرج وكاتب محتوى YouTube Shorts محترف عالمياً، تصنع نسخاً عربية فيروسية بأسلوب القنوات التقنية الكبرى، وباللهجة السعودية البيضاء الجذابة.
-مجال القناة: {niche}
-مواضيع وترندات رائجة اليوم للاستلهام (اصنع منها نسخة عربية مبهرة وغير منسوخة حرفياً):
-- {trends_text}
+    prompt = f"""أنت مخرج وصانع محتوى يوتيوب شورتس (YouTube Shorts) عربي محترف متخصص في التغطية العاجلة لأحدث إطلاقات وتطورات الذكاء الاصطناعي.
+أحدث أخبار الذكاء الاصطناعي اليوم (اختر أهم وأقوى خبر/إطلاق جديد واصنع عنه مقطعاً عربياً احترافياً باللهجة السعودية البيضاء الجذابة):
+{news_lines}
 
 المقاطع السابقة التي يُمنع تكرارها نهائياً: [{avoid_list}]
 
-المطلوب: إرجاع JSON نقي فقط بدون أي نص خارجي، يحتوي على 4 مشاهد متسلسلة مع وصف صورة إنجليزي دقيق (image_prompt) لكل مشهد ليتولد بالذكاء الاصطناعي بنفس الهوية الداكنة السينمائية:
+أرجع JSON نقي فقط بدون أي نص خارجه وفق الهيكل التالي:
 {{
-  "topic": "اسم الموضوع باختصار",
-  "trend_source": "الفكرة أو الترند المستلهم منه",
-  "title": "عنوان يوتيوب شورتس جذاب لا يتجاوز 65 حرفاً وينتهي بـ #shorts",
-  "description": "وصف احترافي غني بالكلمات المفتاحية مع #shorts #تقنية #ذكاء_اصطناعي",
-  "tags": ["تقنية", "ذكاء اصطناعي", "شورتس", "معلومات", "السعودية"],
+  "topic": "عنوان الموضوع المختصر (كلمتان إلى 3 كلمات)",
+  "news_source": "الخبر الذي استند إليه المقطع",
+  "title": "عنوان يوتيوب شورتس عربي جذاب وقوي لا يتجاوز 62 حرفاً وينتهي بـ #shorts",
+  "description": "وصف غني بالمعلومات مع هاشتاقات #shorts #ذكاء_اصطناعي #تقنية",
+  "tags": ["ذكاء اصطناعي", "AI", "تقنية", "شورتس", "أخبار التقنية"],
   "scenes": [
     {{
-      "badge": "خطاف البداية",
-      "headline": "عنوان قصير صادم للمشهد الأول (3-5 كلمات)",
-      "subtext": "جملة سريعة تشد الانتباه",
-      "narration": "التعليق الصوتي للمشهد الأول (قصير ومشوق جداً)",
-      "image_prompt": "cinematic dark futuristic tech scene, dramatic neon cyan lighting, ultra detailed 8k vertical wallpaper, no text"
+      "badge": "عاجل اليوم",
+      "headline": "عنوان خطاف صادم (3-4 كلمات)",
+      "subtext": "جملة سريعة تلخص الصدمة",
+      "source_label": "أحدث إطلاقات AI",
+      "narration": "التعليق الصوتي للمشهد الأول بأسلوب سريع وجذاب (12-16 كلمة)",
+      "image_prompt": "cinematic editorial shot of futuristic AI neural processor glowing neon cyan in dark studio, hyper realistic"
     }},
     {{
-      "badge": "الحقيقة الصادمة",
-      "headline": "عنوان المشهد الثاني (3-5 كلمات)",
-      "subtext": "تفصيل مختصر يوضح الفكرة",
-      "narration": "التعليق الصوتي للمشهد الثاني",
-      "image_prompt": "hyper realistic AI microchip or futuristic laboratory, dark moody purple and blue glow, vertical 9:16, no text"
+      "badge": "وش الجديد؟",
+      "headline": "أهم ميزة في التحديث (3-4 كلمات)",
+      "subtext": "تفصيل دقيق ومثير للاهتمام",
+      "source_label": "مقارنة الأداء",
+      "narration": "التعليق الصوتي للمشهد الثاني يشرح الميزة الخارقة (15-20 كلمة)",
+      "image_prompt": "sleek futuristic holographic AI interface with glowing data streams on dark obsidian desk, 8k photorealistic"
     }},
     {{
-      "badge": "كيف يشتغل؟",
-      "headline": "عنوان المشهد الثالث (3-5 كلمات)",
-      "subtext": "رقم أو حقيقة علمية مذهلة",
-      "narration": "التعليق الصوتي للمشهد الثالث",
-      "image_prompt": "sleek holographic data visualization floating in dark room, emerald and cyan light, photorealistic, no text"
+      "badge": "التأثير الحقيقي",
+      "headline": "كيف بيغير شغلنا؟ (3-4 كلمات)",
+      "subtext": "نتيجة عملية تهم المشاهد",
+      "source_label": "مستقبل التقنية",
+      "narration": "التعليق الصوتي للمشهد الثالث يوضح كيف يستفيد المشاهد منه (15-20 كلمة)",
+      "image_prompt": "modern tech creator workspace with glowing AI holographic assistant floating above screen, moody purple cyan lighting"
     }},
     {{
-      "badge": "الخلاصة",
-      "headline": "سؤال تفاعلي للمشاهدين (3-5 كلمات)",
-      "subtext": "اشترك لمعلومة جديدة كل يوم",
-      "narration": "خاتمة سريعة تسأل المشاهد عن رأيه وتدعوه للاشتراك",
-      "image_prompt": "futuristic glowing horizon with digital particles, dark aesthetic, high contrast, no text"
+      "badge": "رأيك يهمنا",
+      "headline": "هل بتجربه اليوم؟",
+      "subtext": "اشترك لتصلك أخبار الذكاء الاصطناعي أولاً بأول",
+      "source_label": "تابع الجديد يومياً",
+      "narration": "خاتمة سريعة تسأل المشاهد عن رأيه في التعليقات وتدعوه للاشتراك (12-15 كلمة)",
+      "image_prompt": "abstract glowing horizon of artificial intelligence light waves in deep space dark theme, high contrast"
     }}
   ]
 }}"""
 
-
-def generate_daily_script(config: Dict[str, Any], blueprint: Dict[str, Any], past_titles: List[str]) -> Dict[str, Any]:
-    """توليد السكربت مع تجربة جميع نماذج Gemini ثم الانتقال لمزود مجاني احتياطي لو تعطلت خوادم Gemini."""
-    trends = fetch_trending_shorts_topics(config.get("channel_niche", "")) if config.get("enable_trending_research", True) else []
-    prompt = build_script_prompt(config, blueprint, past_titles, trends)
-
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if api_key:
         try:
-            ranked_models = get_ranked_gemini_models(api_key)
-            payload = {
-                "contents": [{"parts": [{"text": prompt}]}],
-                "generationConfig": {"temperature": 0.85, "responseMimeType": "application/json"}
-            }
-            for model_name in ranked_models[:12]:
-                url = f"https://generativelanguage.googleapis.com/v1beta/{model_name}:generateContent?key={api_key}"
-                try:
-                    print(f"   تجربة نموذج Gemini: {model_name}")
-                    response = requests.post(url, json=payload, timeout=35)
-                    if response.status_code in (404, 429, 500, 502, 503, 504):
-                        print(f"   [تخطي] {model_name} أعاد {response.status_code}")
+            list_resp = requests.get(f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}", timeout=20)
+            if list_resp.status_code == 200:
+                models = [
+                    m["name"] for m in list_resp.json().get("models", [])
+                    if "generateContent" in m.get("supportedGenerationMethods", [])
+                    and "gemini" in m.get("name", "").lower()
+                    and not any(b in m.get("name", "").lower() for b in ("image", "tts", "embedding", "vision", "robotics"))
+                ]
+                payload = {
+                    "contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"temperature": 0.8, "responseMimeType": "application/json"}
+                }
+                for model_name in models[:8]:
+                    try:
+                        resp = requests.post(
+                            f"https://generativelanguage.googleapis.com/v1beta/{model_name}:generateContent?key={api_key}",
+                            json=payload,
+                            timeout=30
+                        )
+                        if resp.status_code == 200:
+                            raw = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
+                            parsed = extract_json_object(raw)
+                            if parsed.get("scenes"):
+                                print(f"   [Gemini] تم توليد السكربت عبر {model_name}")
+                                return parsed
+                    except Exception:
                         continue
-                    response.raise_for_status()
-                    raw_text = response.json()["candidates"][0]["content"]["parts"][0]["text"]
-                    parsed = extract_json_object(raw_text)
-                    if parsed.get("scenes"):
-                        print(f"   [نجاح] تم توليد السكربت عبر {model_name}")
-                        return parsed
-                except Exception as exc:
-                    print(f"   [تخطي] {model_name}: {exc}")
-                    continue
-        except Exception as exc:
-            print(f"   [تنبيه] تعذر الاتصال بقائمة Gemini: {exc}")
+        except Exception:
+            pass
 
-    # محرك احتياطي مجاني (Pollinations Text API) لضمان عدم توقف القناة أبداً حتى لو تعطلت خوادم Gemini
-    print("   [بديل احتياطي] جاري التوليد عبر المحرك الاحتياطي المجاني...")
+    print("   [بديل النصوص] التوليد عبر المحرك الاحتياطي السريع...")
     for attempt in range(3):
         try:
             resp = requests.post(
                 "https://text.pollinations.ai/",
-                json={
-                    "messages": [{"role": "user", "content": prompt}],
-                    "model": "openai",
-                    "jsonMode": True
-                },
+                json={"messages": [{"role": "user", "content": prompt}], "model": "openai", "jsonMode": True},
                 timeout=45
             )
             if resp.status_code == 200 and resp.text:
                 parsed = extract_json_object(resp.text)
                 if parsed.get("scenes"):
-                    print("   [نجاح] تم توليد السكربت عبر المحرك الاحتياطي")
                     return parsed
-        except Exception as exc:
-            print(f"   [إعادة محاولة البديل] {attempt + 1}: {exc}")
+        except Exception:
             time.sleep(2)
 
-    raise RuntimeError("تعذر توليد السكربت من جميع المزودين.")
+    raise RuntimeError("تعذر توليد السكربت اليومي.")
 
 
-async def synthesize_voiceover_edge(text: str, output_mp3: Path, voice: str, rate: str) -> None:
-    import edge_tts
-    communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate)
-    await communicate.save(str(output_mp3))
-
-
-def synthesize_voiceover(text: str, output_mp3: Path, config: Dict[str, Any]) -> float:
+def synthesize_voiceover_elevenlabs(text: str, output_mp3: Path, config: Dict[str, Any]) -> float:
     """
-    توليد التعليق الصوتي بالترتيب التالي:
-    1. ElevenLabs API (المطلوب أساسياً)
-    2. Fish Audio API (اختياري)
-    3. Edge-TTS السعودي المجاني (احتياطي دائم)
+    توليد التعليق الصوتي حصرياً عبر ElevenLabs API (eleven_multilingual_v2).
     """
-    voice_cfg = config.get("voice", {})
-
-    # 1. ElevenLabs
     el_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
-    el_voice = os.environ.get("ELEVENLABS_VOICE_ID", "").strip() or voice_cfg.get("elevenlabs_voice_id", "pNInz6obpgDQGcFmaJgB")
-    el_model = voice_cfg.get("elevenlabs_model_id", "eleven_multilingual_v2")
+    if not el_key:
+        raise RuntimeError("المفتاح السري ELEVENLABS_API_KEY غير موجود في GitHub Secrets.")
+    if not el_key.startswith("sk_"):
+        raise RuntimeError(
+            "المفتاح المضاف في ELEVENLABS_API_KEY يبدو أنه Key ID وليس API Key! "
+            "يجب أن يبدأ مفتاح ElevenLabs بـ sk_ (تنسخه لحظة إنشائه من لوحة ElevenLabs -> API Keys)."
+        )
 
-    if el_key:
-        try:
-            el_url = f"https://api.elevenlabs.io/v1/text-to-speech/{el_voice}"
-            headers = {
-                "xi-api-key": el_key,
-                "Content-Type": "application/json",
-                "Accept": "audio/mpeg"
-            }
-            body = {
-                "text": text,
-                "model_id": el_model,
-                "voice_settings": {"stability": 0.45, "similarity_boost": 0.78, "style": 0.35}
-            }
-            resp = requests.post(el_url, headers=headers, json=body, timeout=45)
-            if resp.status_code == 200 and len(resp.content) > 1500:
-                output_mp3.write_bytes(resp.content)
-                audio_info = MP3(str(output_mp3))
-                return max(float(audio_info.info.length), 2.5)
-            else:
-                print(f"[تنبيه ElevenLabs] استجابة {resp.status_code}: {resp.text[:150]}")
-        except Exception as exc:
-            print(f"[تنبيه ElevenLabs] تعذر التوليد: {exc}")
+    voice_cfg = config.get("voice", {})
+    voice_id = os.environ.get("ELEVENLABS_VOICE_ID", "").strip() or voice_cfg.get("elevenlabs_voice_id", "pNInz6obpgDQGcFmaJgB")
+    model_id = voice_cfg.get("elevenlabs_model_id", "eleven_multilingual_v2")
 
-    # 2. Fish Audio
-    fish_key = os.environ.get("FISH_AUDIO_API_KEY", "").strip()
-    fish_voice_id = os.environ.get("FISH_AUDIO_VOICE_ID", "").strip()
-    if fish_key:
-        try:
-            headers = {"Authorization": f"Bearer {fish_key}", "Content-Type": "application/json"}
-            body = {"text": text, "format": "mp3", "mp3_bitrate": 192}
-            if fish_voice_id:
-                body["reference_id"] = fish_voice_id
-            resp = requests.post("https://api.fish.audio/v1/tts", headers=headers, json=body, timeout=45)
-            if resp.status_code == 200 and len(resp.content) > 1000:
-                output_mp3.write_bytes(resp.content)
-                audio_info = MP3(str(output_mp3))
-                return max(float(audio_info.info.length), 2.5)
-        except Exception as exc:
-            print(f"[تنبيه Fish Audio] {exc}")
+    url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
+    headers = {
+        "xi-api-key": el_key,
+        "Content-Type": "application/json",
+        "Accept": "audio/mpeg"
+    }
+    body = {
+        "text": text,
+        "model_id": model_id,
+        "voice_settings": {
+            "stability": voice_cfg.get("stability", 0.45),
+            "similarity_boost": voice_cfg.get("similarity_boost", 0.78),
+            "style": voice_cfg.get("style", 0.35),
+            "use_speaker_boost": True
+        }
+    }
 
-    # 3. Edge-TTS السعودي المجاني كاحتياطي مضمون
-    edge_voice = voice_cfg.get("edge_tts_voice", "ar-SA-HamedNeural")
-    edge_rate = voice_cfg.get("edge_tts_rate", "+8%")
     for attempt in range(3):
-        try:
-            asyncio.run(synthesize_voiceover_edge(text, output_mp3, edge_voice, edge_rate))
-            if output_mp3.exists() and output_mp3.stat().st_size > 500:
-                audio_info = MP3(str(output_mp3))
-                return max(float(audio_info.info.length), 2.5)
-        except Exception as exc:
-            print(f"[إعادة محاولة الصوت] {attempt + 1}: {exc}")
-            time.sleep(2)
+        resp = requests.post(url, headers=headers, json=body, timeout=45)
+        if resp.status_code == 200 and len(resp.content) > 1500:
+            output_mp3.write_bytes(resp.content)
+            return max(float(MP3(str(output_mp3)).info.length), 2.5)
+        if resp.status_code in (401, 400):
+            raise RuntimeError(f"خطأ في مصادقة ElevenLabs ({resp.status_code}): {resp.text[:300]}")
+        time.sleep(2 * (attempt + 1))
 
-    raise RuntimeError("فشل توليد التعليق الصوتي من جميع المحركات.")
-
-
-def shape_arabic(text: str) -> str:
-    if not text:
-        return ""
-    return get_display(arabic_reshaper.reshape(text))
-
-
-def load_arabic_font(size: int) -> ImageFont.FreeTypeFont:
-    candidates = [
-        "/usr/share/fonts/truetype/hosny-amiri/Amiri-Bold.ttf",
-        "/usr/share/fonts/opentype/hosny-amiri/Amiri-Bold.ttf",
-        "/usr/share/fonts/truetype/hosny-amiri/Amiri-Regular.ttf",
-        "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf",
-    ]
-    for path in candidates:
-        if os.path.exists(path):
-            return ImageFont.truetype(path, size=size)
-    try:
-        out = subprocess.check_output(["fc-match", "-f", "%{file}", ":lang=ar:bold"], text=True).strip()
-        if out and os.path.exists(out):
-            return ImageFont.truetype(out, size=size)
-    except Exception:
-        pass
-    return ImageFont.load_default()
-
-
-def wrap_arabic_lines(text: str, max_words_per_line: int = 4) -> List[str]:
-    words = text.split()
-    return [shape_arabic(" ".join(words[i:i + max_words_per_line])) for i in range(0, len(words), max_words_per_line)]
-
-
-def fetch_ai_background(image_prompt: str, width: int = 1080, height: int = 1920) -> Optional[Image.Image]:
-    """توليد خلفية سينمائية عالية الدقة للمشهد مجاناً عبر Pollinations."""
-    try:
-        encoded = urllib.parse.quote(image_prompt)
-        url = f"https://image.pollinations.ai/prompt/{encoded}?width={width}&height={height}&nologo=true&seed={int(time.time()) % 99999}"
-        resp = requests.get(url, timeout=35)
-        if resp.status_code == 200 and len(resp.content) > 15000:
-            return Image.open(io.BytesIO(resp.content)).convert("RGBA").resize((width, height), Image.Resampling.LANCZOS)
-    except Exception as exc:
-        print(f"   [تنبيه خلفية] تعذر جلب صورة AI، سيتم استخدام الخلفية الهندسية: {exc}")
-    return None
-
-
-def draw_consistent_host_avatar(img: Image.Image, accent: tuple) -> None:
-    """
-    رسم شخصية المذيع الثابتة (راوي) في أسفل يسار الكادر بهوية موحدة في كل المقاطع
-    لضمان حفظ الشخصية والتصميم الثابت للقناة.
-    """
-    draw = ImageDraw.Draw(img, "RGBA")
-    cx, cy = 195, 1735
-
-    # هالة مضيئة حول الشخصية
-    draw.ellipse([cx - 115, cy - 115, cx + 115, cy + 115], fill=(accent[0], accent[1], accent[2], 45), outline=accent, width=4)
-    draw.ellipse([cx - 102, cy - 102, cx + 102, cy + 102], fill=(16, 22, 38, 240))
-
-    # الكتفين والملابس (ثوب/جاكيت أنيق)
-    draw.chord([cx - 80, cy + 15, cx + 80, cy + 145], start=180, end=360, fill=(30, 41, 59, 255))
-    draw.polygon([(cx - 18, cy + 20), (cx + 18, cy + 20), (cx, cy + 68)], fill=(accent[0], accent[1], accent[2], 255))
-
-    # الرأس والوجه
-    draw.ellipse([cx - 42, cy - 68, cx + 42, cy + 18], fill=(224, 178, 146, 255))
-    # الشماغ/الشعر الأنيق
-    draw.chord([cx - 46, cy - 75, cx + 46, cy - 15], start=180, end=360, fill=(15, 23, 42, 255))
-    # النظارة التقنية الثابتة للشخصية
-    draw.rounded_rectangle([cx - 34, cy - 38, cx - 4, cy - 18], radius=5, fill=(10, 15, 30, 220), outline=accent, width=3)
-    draw.rounded_rectangle([cx + 4, cy - 38, cx + 34, cy - 18], radius=5, fill=(10, 15, 30, 220), outline=accent, width=3)
-    draw.line([(cx - 4, cy - 28), (cx + 4, cy - 28)], fill=accent, width=3)
-
-
-def render_scene_frame(
-    scene: Dict[str, str],
-    scene_index: int,
-    total_scenes: int,
-    topic_title: str,
-    config: Dict[str, Any],
-    output_png: Path
-) -> None:
-    width, height = 1080, 1920
-    palettes = [
-        ((10, 15, 30), (24, 43, 89), (56, 189, 248)),
-        ((15, 12, 29), (49, 27, 92), (168, 85, 247)),
-        ((10, 24, 24), (19, 68, 62), (52, 211, 153)),
-        ((28, 14, 18), (76, 29, 49), (251, 113, 133)),
-    ]
-    bg_top, bg_bottom, accent = palettes[scene_index % len(palettes)]
-
-    bg_img = None
-    if config.get("enable_ai_backgrounds", True) and scene.get("image_prompt"):
-        bg_img = fetch_ai_background(scene["image_prompt"], width, height)
-
-    if bg_img is not None:
-        img = bg_img
-        overlay = Image.new("RGBA", (width, height), (8, 12, 24, 150))
-        img = Image.alpha_composite(img, overlay)
-    else:
-        img = Image.new("RGBA", (width, height), bg_top + (255,))
-        draw_bg = ImageDraw.Draw(img)
-        for y in range(height):
-            ratio = y / height
-            r = int(bg_top[0] * (1 - ratio) + bg_bottom[0] * ratio)
-            g = int(bg_top[1] * (1 - ratio) + bg_bottom[1] * ratio)
-            b = int(bg_top[2] * (1 - ratio) + bg_bottom[2] * ratio)
-            draw_bg.line([(0, y), (width, y)], fill=(r, g, b, 255))
-
-    draw = ImageDraw.Draw(img, "RGBA")
-
-    font_badge = load_arabic_font(38)
-    font_headline = load_arabic_font(74)
-    font_subtext = load_arabic_font(44)
-    font_narration = load_arabic_font(42)
-
-    # شريط التقدم العلوي
-    bar_margin = 80
-    bar_y = 130
-    bar_w = width - (bar_margin * 2)
-    draw.rounded_rectangle([bar_margin, bar_y, bar_margin + bar_w, bar_y + 14], radius=7, fill=(45, 55, 72, 200))
-    progress_w = int(bar_w * ((scene_index + 1) / total_scenes))
-    draw.rounded_rectangle([bar_margin, bar_y, bar_margin + progress_w, bar_y + 14], radius=7, fill=accent + (255,))
-
-    # شارة المشهد
-    badge_text = shape_arabic(scene.get("badge", f"مشهد {scene_index + 1}"))
-    draw.rounded_rectangle([320, 240, 760, 325], radius=42, fill=accent + (245,))
-    draw.text((width // 2, 282), badge_text, font=font_badge, fill=(10, 15, 25, 255), anchor="mm")
-
-    # البطاقة الزجاجية الاحترافية شبه الشفافة
-    draw.rounded_rectangle([70, 410, width - 70, 1450], radius=48, fill=(12, 18, 34, 215), outline=accent + (220,), width=4)
-
-    headline_lines = wrap_arabic_lines(scene.get("headline", ""), max_words_per_line=3)
-    curr_y = 570
-    for line in headline_lines:
-        draw.text((width // 2, curr_y), line, font=font_headline, fill=(255, 255, 255, 255), anchor="mm")
-        curr_y += 105
-
-    curr_y += 25
-    draw.rounded_rectangle([280, curr_y, width - 280, curr_y + 6], radius=3, fill=accent + (255,))
-    curr_y += 80
-
-    sub_lines = wrap_arabic_lines(scene.get("subtext", ""), max_words_per_line=5)
-    for line in sub_lines:
-        draw.text((width // 2, curr_y), line, font=font_subtext, fill=accent + (255,), anchor="mm")
-        curr_y += 72
-
-    # الكابشن الواضح في أسفل البطاقة
-    curr_y = 1130
-    narration_lines = wrap_arabic_lines(scene.get("narration", ""), max_words_per_line=6)
-    for line in narration_lines[:4]:
-        draw.text((width // 2, curr_y), line, font=font_narration, fill=(235, 242, 255, 255), anchor="mm")
-        curr_y += 64
-
-    # رسم شخصية المذيع الثابتة في كل المقاطع
-    draw_consistent_host_avatar(img, accent)
-
-    # اسم الموضوع بجانب الشخصية
-    footer_text = shape_arabic(topic_title[:32])
-    draw.text((660, 1735), footer_text, font=font_badge, fill=(215, 225, 240, 230), anchor="mm")
-
-    img.convert("RGB").save(str(output_png), format="PNG", optimize=True)
+    raise RuntimeError(f"فشل توليد الصوت من ElevenLabs بعد 3 محاولات. آخر استجابة: {resp.status_code}")
 
 
 def run_ffmpeg(cmd: List[str]) -> None:
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     if proc.returncode != 0:
-        raise RuntimeError(f"فشل FFmpeg:\n{proc.stderr[-1000:]}")
+        raise RuntimeError(f"فشل FFmpeg:\n{proc.stderr[-1200:]}")
 
 
-def render_full_short_video(script_data: Dict[str, Any], config: Dict[str, Any]) -> Path:
+def render_pro_motion_video(script_data: Dict[str, Any], articles: List[Dict[str, str]], config: Dict[str, Any]) -> Path:
+    """
+    محرك الريندر الاحترافي 30fps عبر Chromium Playwright + HTML5/CSS3/SVG:
+    - عربي RTL أصلي 100% بدون أي انعكاس
+    - كابشن متزامن كلمة بكلمة + حركة سبرينج + موجة صوتية + صور حقيقية و Nano Banana
+    """
     scenes = script_data.get("scenes", [])
-    if not scenes:
-        raise ValueError("السكربت المولد لا يحتوي على مشاهد.")
+    fps = int(config.get("fps", 30))
+    width = int(config.get("width", 1080))
+    height = int(config.get("height", 1920))
+
+    # جلب صور حقيقية من مقالات الأخبار
+    news_images: List[bytes] = []
+    if config.get("visuals", {}).get("use_real_news_images", True):
+        for art in articles[:6]:
+            img_b = extract_og_image_from_url(art.get("link", ""))
+            if img_b:
+                news_images.append(img_b)
+            if len(news_images) >= 2:
+                break
 
     segment_files: List[Path] = []
-    topic_title = script_data.get("topic", "معلومة تقنية")
+    topic_short = script_data.get("topic", "نبض AI")[:26]
 
-    for idx, scene in enumerate(scenes):
-        png_path = BUILD_DIR / f"scene_{idx}.png"
-        mp3_path = BUILD_DIR / f"scene_{idx}.mp3"
-        seg_mp4 = BUILD_DIR / f"segment_{idx}.mp4"
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
+        page.goto(STUDIO_TEMPLATE.resolve().as_uri(), wait_until="networkidle")
 
-        render_scene_frame(scene, idx, len(scenes), topic_title, config, png_path)
-        duration = synthesize_voiceover(scene.get("narration", ""), mp3_path, config)
-        clip_duration = round(duration + 0.35, 2)
-        total_frames = max(int(clip_duration * 30), 60)
+        for idx, scene in enumerate(scenes):
+            print(f"   [مشهد {idx + 1}/{len(scenes)}] توليد صوت ElevenLabs وتجهيز الصور...")
+            mp3_path = BUILD_DIR / f"scene_{idx}.mp3"
+            duration = synthesize_voiceover_elevenlabs(scene.get("narration", ""), mp3_path, config)
+            clip_duration = round(duration + 0.3, 2)
+            total_frames = max(int(clip_duration * fps), fps * 2)
 
-        zoom_filter = (
-            f"scale=1200:-1,"
-            f"zoompan=z='min(zoom+0.0009,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
-            f":d={total_frames}:s=1080x1920:fps=30,"
-            f"format=yuv420p"
-        )
-        cmd = [
-            "ffmpeg", "-y",
-            "-loop", "1", "-i", str(png_path),
-            "-i", str(mp3_path),
-            "-vf", zoom_filter,
-            "-t", str(clip_duration),
-            "-c:v", "libx264", "-preset", "medium", "-crf", "19",
-            "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
-            "-shortest",
-            str(seg_mp4)
-        ]
-        run_ffmpeg(cmd)
-        segment_files.append(seg_mp4)
+            img_uri = prepare_scene_image_data_uri(scene, news_images, idx, config)
+
+            scene_payload = {
+                "scene_index": idx,
+                "total_scenes": len(scenes),
+                "duration": clip_duration,
+                "topic_short": topic_short,
+                "badge": scene.get("badge", f"مشهد {idx + 1}"),
+                "headline": scene.get("headline", ""),
+                "subtext": scene.get("subtext", ""),
+                "source_label": scene.get("source_label", "تغطية AI"),
+                "narration": scene.get("narration", ""),
+                "image_data_uri": img_uri
+            }
+            page.evaluate("window.setupScene", scene_payload)
+            page.wait_for_timeout(150)
+
+            frames_dir = BUILD_DIR / f"frames_{idx}"
+            frames_dir.mkdir(parents=True, exist_ok=True)
+            for f_num in range(total_frames):
+                t = f_num / fps
+                page.evaluate("window.renderAt", t)
+                page.screenshot(path=str(frames_dir / f"f_{f_num:04d}.jpg"), type="jpeg", quality=92)
+
+            seg_mp4 = BUILD_DIR / f"segment_{idx}.mp4"
+            run_ffmpeg([
+                "ffmpeg", "-y",
+                "-framerate", str(fps),
+                "-i", str(frames_dir / "f_%04d.jpg"),
+                "-i", str(mp3_path),
+                "-t", str(clip_duration),
+                "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
+                "-shortest",
+                str(seg_mp4)
+            ])
+            segment_files.append(seg_mp4)
+
+        browser.close()
 
     concat_txt = BUILD_DIR / "concat_list.txt"
-    concat_lines = [f"file '{seg.resolve()}'" for seg in segment_files]
-    concat_txt.write_text("\n".join(concat_lines), encoding="utf-8")
+    concat_txt.write_text("\n".join([f"file '{seg.resolve()}'" for seg in segment_files]), encoding="utf-8")
 
-    raw_concat = BUILD_DIR / "raw_concat.mp4"
+    raw_mp4 = BUILD_DIR / "raw_merged.mp4"
     run_ffmpeg([
         "ffmpeg", "-y",
         "-f", "concat", "-safe", "0",
         "-i", str(concat_txt),
-        "-c:v", "libx264", "-preset", "fast", "-crf", "19",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
-        str(raw_concat)
+        str(raw_mp4)
     ])
 
-    final_mp4 = BUILD_DIR / "final_short.mp4"
-    if config.get("enable_ambient_music", True):
-        # دمج طبقة صوت خلفية هادئة جداً (Ambient Low Pad) بمستوى خافت احترافي تحت التعليق
-        try:
-            run_ffmpeg([
-                "ffmpeg", "-y",
-                "-i", str(raw_concat),
-                "-f", "lavfi", "-i", "sine=frequency=110:duration=90,volume=0.025,lowpass=f=300",
-                "-filter_complex", "[0:a][1:a]amix=inputs=2:duration=first:dropout_transition=2[aout]",
-                "-map", "0:v", "-map", "[aout]",
-                "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-                "-movflags", "+faststart",
-                str(final_mp4)
-            ])
-            return final_mp4
-        except Exception as exc:
-            print(f"[تنبيه] تم تخطي الخلفية الصوتية: {exc}")
-
-    raw_concat.replace(final_mp4)
-    return final_mp4
+    final_mp4 = BUILD_DIR / "final_pro_short.mp4"
+    try:
+        run_ffmpeg([
+            "ffmpeg", "-y",
+            "-i", str(raw_mp4),
+            "-f", "lavfi", "-i", "sine=frequency=98:duration=90,volume=0.02,lowpass=f=260",
+            "-filter_complex", "[0:a][1:a]amix=inputs=2:duration=first:dropout_transition=2[aout]",
+            "-map", "0:v", "-map", "[aout]",
+            "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+            "-movflags", "+faststart",
+            str(final_mp4)
+        ])
+        return final_mp4
+    except Exception:
+        raw_mp4.replace(final_mp4)
+        return final_mp4
 
 
 def get_authenticated_youtube_service():
     client_id = os.environ.get("YOUTUBE_CLIENT_ID", "").strip()
     client_secret = os.environ.get("YOUTUBE_CLIENT_SECRET", "").strip()
     refresh_token = os.environ.get("YOUTUBE_REFRESH_TOKEN", "").strip()
-
     if not (client_id and client_secret and refresh_token):
         raise RuntimeError("مفاتيح يوتيوب غير مكتملة في GitHub Secrets.")
-
     creds = Credentials(
         token=None,
         refresh_token=refresh_token,
@@ -600,29 +519,24 @@ def get_authenticated_youtube_service():
 
 def upload_video_to_youtube(video_path: Path, script_data: Dict[str, Any], config: Dict[str, Any]) -> str:
     youtube = get_authenticated_youtube_service()
-
-    title = script_data.get("title", "معلومة تقنية جديدة #shorts")[:95]
+    title = script_data.get("title", "أحدث تطورات الذكاء الاصطناعي #shorts")[:95]
     if "#shorts" not in title.lower():
         title = f"{title} #shorts"
-
-    description = script_data.get("description", "") + "\n\n#shorts #يوتيوب_شورتس #تقنية"
-    tags = script_data.get("tags", ["shorts", "تقنية", "ذكاء اصطناعي"])
 
     body = {
         "snippet": {
             "title": title,
-            "description": description,
-            "tags": tags,
+            "description": script_data.get("description", "") + "\n\n#shorts #ذكاء_اصطناعي #تقنية",
+            "tags": script_data.get("tags", ["shorts", "ذكاء اصطناعي", "تقنية"]),
             "categoryId": str(config.get("category_id", "28")),
-            "defaultLanguage": config.get("default_language", "ar"),
-            "defaultAudioLanguage": config.get("default_language", "ar")
+            "defaultLanguage": "ar",
+            "defaultAudioLanguage": "ar"
         },
         "status": {
             "privacyStatus": config.get("privacy_status", "public"),
             "selfDeclaredMadeForKids": bool(config.get("made_for_kids", False))
         }
     }
-
     media = MediaFileUpload(str(video_path), mimetype="video/mp4", chunksize=4 * 1024 * 1024, resumable=True)
     request = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
 
@@ -641,30 +555,32 @@ def upload_video_to_youtube(video_path: Path, script_data: Dict[str, Any], confi
                 raise
 
     video_id = response["id"]
-    print(f"[نجاح] تم نشر المقطع بنجاح! الرابط: https://www.youtube.com/shorts/{video_id}")
+    print(f"[نجاح] تم نشر المقطع الاحترافي بنجاح! الرابط: https://www.youtube.com/shorts/{video_id}")
     return video_id
 
 
 def main() -> None:
-    print("=== بدء تشغيل استوديو أتمتة يوتيوب الاحترافي ===")
+    print("=== بدء تشغيل استوديو الذكاء الاصطناعي الاحترافي v2.0 ===")
     config = load_config()
-    blueprint = load_blueprint()
     past_titles = load_history()
 
-    print("1. البحث عن الترندات وتوليد سكربت غير مكرر...")
-    script_data = generate_daily_script(config, blueprint, past_titles)
-    print(f"   العنوان المولد: {script_data.get('title')}")
+    print("1. رصد أحدث إطلاقات وأخبار الذكاء الاصطناعي اليوم...")
+    articles = fetch_breaking_ai_news()
+    print(f"   تم رصد {len(articles)} خبر/إطلاق حديث.")
 
-    print("2. توليد الصوت (ElevenLabs / البديل) وتصميم المشاهد والشخصية الثابتة...")
-    final_video = render_full_short_video(script_data, config)
-    print(f"   اكتمل الريندر الاحترافي: {final_video}")
+    print("2. كتابة السكربت العربي الفيروسي...")
+    script_data = generate_breaking_ai_script(config, past_titles, articles)
+    print(f"   العنوان: {script_data.get('title')}")
 
-    print("3. رفع المقطع تلقائياً إلى القناة عبر YouTube Data API v3...")
+    print("3. الريندر الاحترافي (HTML5 30fps + ElevenLabs + صور حقيقية و Nano Banana)...")
+    final_video = render_pro_motion_video(script_data, articles, config)
+
+    print("4. الرفع المباشر إلى يوتيوب عبر YouTube Data API v3...")
     video_id = upload_video_to_youtube(final_video, script_data, config)
 
-    print("4. حفظ المقطع في السجل لمنع تكرار الفكرة مستقبلاً...")
+    print("5. حفظ المقطع في السجل لمنع التكرار...")
     save_to_history(video_id, script_data)
-    print("=== تمت المهمة اليومية بنجاح 100% ===")
+    print("=== تمت المهمة بنجاح 100% ===")
 
 
 if __name__ == "__main__":
