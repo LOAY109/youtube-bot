@@ -16,17 +16,19 @@ permissions:
 jobs:
   produce-and-upload:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
 
     steps:
       - name: 1. سحب ملفات المستودع (Checkout Repository)
         uses: actions/checkout@v4
 
-      - name: 2. تثبيت FFmpeg والخطوط العربية (Install FFmpeg & Arabic Fonts)
+      - name: 2. تجهيز الخط العربي السريع (Install Lightweight Arabic Font)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-hosny-amiri fonts-noto-core fonts-noto-color-emoji
-          fc-cache -f -v
+          sudo apt-get update -qq
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get install -y -qq ffmpeg
+          fi
+          sudo apt-get install -y -qq --no-install-recommends fonts-hosny-amiri
 
       - name: 3. إعداد بيئة بايثون (Set up Python 3.11)
         uses: actions/setup-python@v5
@@ -36,8 +38,8 @@ jobs:
 
       - name: 4. تثبيت المكتبات البرمجية (Install Dependencies)
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          python -m pip install --upgrade pip -q
+          pip install -r requirements.txt -q
 
       - name: 5. إنتاج المقطع ورفعه إلى يوتيوب (Generate & Upload Short)
         env:
