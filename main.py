@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-استوديو أتمتة قناة أخبار الذكاء الاصطناعي الاحترافي (v2.3)
-- رصد مباشر لأحدث إطلاقات وتحديثات الذكاء الاصطناعي اليومية
-- جلب صور حقيقية من أخبار الإطلاق + توليد صور عبر Nano Banana (Gemini Image)
-- تعليق صوتي عبر ElevenLabs أولاً، مع انتقال تلقائي ذكي إلى ar-SA-HamedNeural عبر CLI
-- مونتاج موشن جرافيك حقيقي 30fps بدقة 1080x1920 عبر Chromium HTML5/CSS3/SVG (عربي RTL أصلي 100% + انتظار اكتمال الخطوط)
-- رفع تلقائي عبر YouTube Data API v3
+استوديو أتمتة قناة أخبار الذكاء الاصطناعي التحريري الفاخر (v3.0)
+- هوية بصرية رسمية صارمة: بيج، أسود، أبيض، بني وتدرجاتها فقط (بدون بنفسجي أو نيون)
+- محتوى تحليلي عميق لأحدث إطلاقات الذكاء الاصطناعي اليومية بدون عناوين مبتذلة
+- صور حقيقية من المقالات + توليد صور تحريرية دافئة عبر Nano Banana
+- تعليق صوتي عبر ElevenLabs أولاً (وعند نفاد الرصيد ينتقل تلقائياً للبديل حتى لا تتوقف القناة)
 """
 
 import base64
@@ -56,7 +55,7 @@ def load_json_file(path: Path, default: Dict[str, Any]) -> Dict[str, Any]:
 
 def load_config() -> Dict[str, Any]:
     return load_json_file(CONFIG_FILE, {
-        "channel_niche": "أحدث تطورات وإطلاقات نماذج الذكاء الاصطناعي اليومية",
+        "channel_niche": "أحدث تطورات وإطلاقات نماذج الذكاء الاصطناعي اليومية بأسلوب تحليلي رصين",
         "privacy_status": "public",
         "category_id": "28",
         "made_for_kids": False,
@@ -68,7 +67,7 @@ def load_config() -> Dict[str, Any]:
             "elevenlabs_voice_id": "pNInz6obpgDQGcFmaJgB",
             "elevenlabs_model_id": "eleven_multilingual_v2",
             "edge_tts_voice": "ar-SA-HamedNeural",
-            "edge_tts_rate": "+8%"
+            "edge_tts_rate": "+6%"
         }
     })
 
@@ -93,7 +92,7 @@ def save_to_history(video_id: str, script_data: Dict[str, Any]) -> None:
 
 def fetch_breaking_ai_news() -> List[Dict[str, str]]:
     feeds = [
-        "https://news.google.com/rss/search?q=(OpenAI+OR+Gemini+OR+Claude+OR+DeepSeek+OR+Anthropic+OR+Meta+AI+OR+Grok)+new+model+OR+update+when:2d&hl=en-US&gl=US&ceid=US:en",
+        "https://news.google.com/rss/search?q=(OpenAI+OR+Gemini+OR+Claude+OR+DeepSeek+OR+Anthropic+OR+Meta+AI+OR+Nvidia)+model+OR+launch+when:2d&hl=en-US&gl=US&ceid=US:en",
         "https://techcrunch.com/category/artificial-intelligence/feed/",
         "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
     ]
@@ -150,8 +149,12 @@ def generate_image_nano_banana(prompt: str, config: Dict[str, Any]) -> Optional[
         "nano_banana_models",
         ["gemini-nano-banana-2.1", "gemini-3.1-flash-image", "gemini-2.5-flash-image"]
     )
+    style_guard = (
+        "Minimalist luxury editorial photography, warm beige, espresso brown, crisp white, and deep matte black palette ONLY. "
+        "Strictly NO purple, NO violet, NO neon cyan, NO cyberpunk glow, NO text, NO watermarks. "
+    )
     payload = {
-        "contents": [{"parts": [{"text": f"Create a dramatic, ultra-clean editorial tech visual (no text, no watermarks): {prompt}"}]}],
+        "contents": [{"parts": [{"text": f"{style_guard}{prompt}"}]}],
         "generationConfig": {"responseModalities": ["IMAGE"]}
     }
     for model in models:
@@ -164,7 +167,7 @@ def generate_image_nano_banana(prompt: str, config: Dict[str, Any]) -> Optional[
             for part in parts:
                 inline = part.get("inlineData") or part.get("inline_data")
                 if inline and inline.get("data"):
-                    print(f"   [Nano Banana] تم توليد صورة المشهد عبر {model}")
+                    print(f"   [Nano Banana] تم توليد صورة تحريرية عبر {model}")
                     return base64.b64decode(inline["data"])
         except Exception:
             continue
@@ -173,7 +176,12 @@ def generate_image_nano_banana(prompt: str, config: Dict[str, Any]) -> Optional[
 
 def generate_image_fallback(prompt: str) -> Optional[bytes]:
     try:
-        encoded = urllib.parse.quote(f"{prompt}, cinematic dark tech lighting, ultra sharp 8k, no text, no watermark")
+        styled = (
+            f"{prompt}, minimalist luxury architectural editorial photography, "
+            "warm beige sand espresso brown matte black and white palette, natural studio lighting, "
+            "no purple, no neon, no text, no watermark"
+        )
+        encoded = urllib.parse.quote(styled)
         url = f"https://image.pollinations.ai/prompt/{encoded}?width=1080&height=1080&nologo=true&seed={int(time.time() * 100) % 99999}"
         resp = requests.get(url, timeout=35)
         if resp.status_code == 200 and len(resp.content) > 15000:
@@ -188,26 +196,23 @@ def prepare_scene_image_data_uri(scene: Dict[str, Any], news_images: List[bytes]
     if scene_idx == 0 and news_images:
         img_bytes = news_images[0]
         print("   [صورة حقيقية] استخدام الصورة الرسمية للخبر في المشهد الأول")
-    elif scene_idx == 1 and len(news_images) > 1:
-        img_bytes = news_images[1]
-        print("   [صورة حقيقية] استخدام صورة حقيقية ثانية في المشهد الثاني")
 
     if img_bytes is None and config.get("visuals", {}).get("use_nano_banana_generation", True):
-        img_bytes = generate_image_nano_banana(scene.get("image_prompt", "futuristic AI technology"), config)
+        img_bytes = generate_image_nano_banana(scene.get("image_prompt", "minimalist technology desk"), config)
 
     if img_bytes is None:
-        img_bytes = generate_image_fallback(scene.get("image_prompt", "futuristic AI technology"))
+        img_bytes = generate_image_fallback(scene.get("image_prompt", "minimalist technology desk"))
 
     if img_bytes is not None:
         im = Image.open(io.BytesIO(img_bytes)).convert("RGB")
         buf = io.BytesIO()
-        im.save(buf, format="JPEG", quality=90)
+        im.save(buf, format="JPEG", quality=92)
         b64 = base64.b64encode(buf.getvalue()).decode("ascii")
         return f"data:image/jpeg;base64,{b64}"
 
-    im = Image.new("RGB", (1080, 1080), (14, 23, 42))
+    im = Image.new("RGB", (1080, 1080), (43, 37, 32))
     buf = io.BytesIO()
-    im.save(buf, format="JPEG", quality=85)
+    im.save(buf, format="JPEG", quality=88)
     return f"data:image/jpeg;base64,{base64.b64encode(buf.getvalue()).decode('ascii')}"
 
 
@@ -225,51 +230,53 @@ def generate_breaking_ai_script(config: Dict[str, Any], past_titles: List[str], 
     avoid_list = "، ".join(past_titles[-25:]) if past_titles else "لا توجد مقاطع سابقة"
     news_lines = "\n".join([f"- {a['title']}" for a in articles]) if articles else "- أحدث إطلاقات نماذج الذكاء الاصطناعي اليوم"
 
-    prompt = f"""أنت مخرج وصانع محتوى يوتيوب شورتس (YouTube Shorts) عربي محترف متخصص في التغطية العاجلة لأحدث إطلاقات وتطورات الذكاء الاصطناعي.
-أحدث أخبار الذكاء الاصطناعي اليوم (اختر أهم وأقوى خبر/إطلاق جديد واصنع عنه مقطعاً عربياً احترافياً باللهجة السعودية البيضاء الجذابة):
+    prompt = f"""أنت محرر تقني رفيع المستوى (بأسلوب منصة ثمانية و The Economist) تكتب تقارير YouTube Shorts ذكية، عميقة، ورصينة باللهجة السعودية البيضاء الراقية عن أحدث إطلاقات وتطورات الذكاء الاصطناعي اليوم.
+تجنب تماماً العناوين المبتذلة أو المبالغات الفارغة؛ ركّز على القصة الحقيقية، الرقم الدقيق، والسبب الذي يجعل هذا التطور مهماً فعلاً.
+
+أحدث أخبار الذكاء الاصطناعي اليوم (اختر أقوى خبر حقيقي ومثير للاهتمام):
 {news_lines}
 
 المقاطع السابقة التي يُمنع تكرارها نهائياً: [{avoid_list}]
 
-أرجع JSON نقي فقط بدون أي نص خارجه وفق الهيكل التالي:
+أرجع JSON نقي فقط بدون أي نص خارجه وفق الهيكل التالي (واجعل أوصاف الصور image_prompt بأسلوب تصوير تحريري فاخر بألوان البيج والأسود والأبيض والبني فقط، بدون نيون أو بنفسجي):
 {{
-  "topic": "عنوان الموضوع المختصر (كلمتان إلى 3 كلمات)",
-  "news_source": "الخبر الذي استند إليه المقطع",
-  "title": "عنوان يوتيوب شورتس عربي جذاب وقوي لا يتجاوز 62 حرفاً وينتهي بـ #shorts",
-  "description": "وصف غني بالمعلومات مع هاشتاقات #shorts #ذكاء_اصطناعي #تقنية",
-  "tags": ["ذكاء اصطناعي", "AI", "تقنية", "شورتس", "أخبار التقنية"],
+  "topic": "عنوان مختصر جداً للترويسة (2-3 كلمات)",
+  "news_source": "الخبر الذي استند إليه التقرير",
+  "title": "عنوان ذكي ورصين وجذاب لا يتجاوز 62 حرفاً وينتهي بـ #shorts",
+  "description": "ملخص تحليلي دقيق مع هاشتاقات #shorts #ذكاء_اصطناعي #تقنية",
+  "tags": ["ذكاء اصطناعي", "تقنية", "تحليل", "AI", "شورتس"],
   "scenes": [
     {{
-      "badge": "عاجل اليوم",
-      "headline": "عنوان خطاف صادم (3-4 كلمات)",
-      "subtext": "جملة سريعة تلخص الصدمة",
-      "source_label": "أحدث إطلاقات AI",
-      "narration": "التعليق الصوتي للمشهد الأول بأسلوب سريع وجذاب (12-16 كلمة)",
-      "image_prompt": "cinematic editorial shot of futuristic AI neural processor glowing neon cyan in dark studio, hyper realistic"
+      "badge": "الحدث اليوم",
+      "headline": "عنوان تحريري قوي (3-4 كلمات)",
+      "subtext": "جملة دقيقة تلخص جوهر الخبر",
+      "source_label": "رصد تقني",
+      "narration": "افتتاحية ذكية ومباشرة تضع المشاهد في قلب الحدث فوراً (14-18 كلمة)",
+      "image_prompt": "minimalist architectural photograph of a sleek matte black silicon chip on warm travertine beige stone, soft natural shadows"
     }},
     {{
-      "badge": "وش الجديد؟",
-      "headline": "أهم ميزة في التحديث (3-4 كلمات)",
-      "subtext": "تفصيل دقيق ومثير للاهتمام",
-      "source_label": "مقارنة الأداء",
-      "narration": "التعليق الصوتي للمشهد الثاني يشرح الميزة الخارقة (15-20 كلمة)",
-      "image_prompt": "sleek futuristic holographic AI interface with glowing data streams on dark obsidian desk, 8k photorealistic"
+      "badge": "ما الذي تغيّر؟",
+      "headline": "الفارق الحقيقي في التحديث",
+      "subtext": "تفصيل تقني أو رقم واضح",
+      "source_label": "قراءة في الأرقام",
+      "narration": "شرح ذكي وسلس لما يميز هذا الإطلاق عن المنافسين (16-22 كلمة)",
+      "image_prompt": "luxury editorial minimalist office desk in warm oak wood, matte black laptop, cream paper notebook, warm sunlight"
     }},
     {{
-      "badge": "التأثير الحقيقي",
-      "headline": "كيف بيغير شغلنا؟ (3-4 كلمات)",
-      "subtext": "نتيجة عملية تهم المشاهد",
-      "source_label": "مستقبل التقنية",
-      "narration": "التعليق الصوتي للمشهد الثالث يوضح كيف يستفيد المشاهد منه (15-20 كلمة)",
-      "image_prompt": "modern tech creator workspace with glowing AI holographic assistant floating above screen, moody purple cyan lighting"
+      "badge": "الأثر العملي",
+      "headline": "كيف ينعكس على عملك؟",
+      "subtext": "فائدة ملموسة للمستخدمين والشركات",
+      "source_label": "التحول الرقمي",
+      "narration": "توضيح عملي كيف يغير هذا التطور طريقة عملنا أو حياتنا اليومية (16-22 كلمة)",
+      "image_prompt": "minimalist modern museum-like workspace with warm beige concrete walls, espresso brown leather chair, soft warm lighting"
     }},
     {{
-      "badge": "رأيك يهمنا",
-      "headline": "هل بتجربه اليوم؟",
-      "subtext": "اشترك لتصلك أخبار الذكاء الاصطناعي أولاً بأول",
-      "source_label": "تابع الجديد يومياً",
-      "narration": "خاتمة سريعة تسأل المشاهد عن رأيه في التعليقات وتدعوه للاشتراك (12-15 كلمة)",
-      "image_prompt": "abstract glowing horizon of artificial intelligence light waves in deep space dark theme, high contrast"
+      "badge": "الخلاصة",
+      "headline": "هل نعيش نقطة تحول؟",
+      "subtext": "شاركنا قراءتك في التعليقات وتابع التحديثات اليومية",
+      "source_label": "تقرير يومي",
+      "narration": "خاتمة رصينة تطرح سؤالاً ذكياً للنقاش في التعليقات وتدعو للمتابعة (13-16 كلمة)",
+      "image_prompt": "minimalist warm desert horizon at golden hour in soft beige and deep brown tones, clean editorial composition"
     }}
   ]
 }}"""
@@ -287,7 +294,7 @@ def generate_breaking_ai_script(config: Dict[str, Any], past_titles: List[str], 
                 ]
                 payload = {
                     "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {"temperature": 0.8, "responseMimeType": "application/json"}
+                    "generationConfig": {"temperature": 0.75, "responseMimeType": "application/json"}
                 }
                 for model_name in models[:8]:
                     try:
@@ -300,7 +307,7 @@ def generate_breaking_ai_script(config: Dict[str, Any], past_titles: List[str], 
                             raw = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
                             parsed = extract_json_object(raw)
                             if parsed.get("scenes"):
-                                print(f"   [Gemini] تم توليد السكربت عبر {model_name}")
+                                print(f"   [Gemini] تم توليد التقرير عبر {model_name}")
                                 return parsed
                     except Exception:
                         continue
@@ -322,7 +329,7 @@ def generate_breaking_ai_script(config: Dict[str, Any], past_titles: List[str], 
         except Exception:
             time.sleep(2)
 
-    raise RuntimeError("تعذر توليد السكربت اليومي.")
+    raise RuntimeError("تعذر توليد التقرير اليومي.")
 
 
 def synthesize_voiceover_smart(text: str, output_mp3: Path, config: Dict[str, Any]) -> float:
@@ -339,9 +346,9 @@ def synthesize_voiceover_smart(text: str, output_mp3: Path, config: Dict[str, An
                 "text": text,
                 "model_id": model_id,
                 "voice_settings": {
-                    "stability": voice_cfg.get("stability", 0.45),
+                    "stability": voice_cfg.get("stability", 0.5),
                     "similarity_boost": voice_cfg.get("similarity_boost", 0.78),
-                    "style": voice_cfg.get("style", 0.35),
+                    "style": voice_cfg.get("style", 0.25),
                     "use_speaker_boost": True
                 }
             }
@@ -350,12 +357,12 @@ def synthesize_voiceover_smart(text: str, output_mp3: Path, config: Dict[str, An
                 output_mp3.write_bytes(resp.content)
                 return max(float(MP3(str(output_mp3)).info.length), 2.5)
             else:
-                print(f"   [تنبيه ElevenLabs] استجابة {resp.status_code}، سيتم استخدام الصوت السعودي الاحتياطي...")
+                print(f"   [تنبيه ElevenLabs] استجابة {resp.status_code} ({resp.text[:140]})، تم التحويل للصوت الاحتياطي...")
         except Exception as exc:
             print(f"   [تنبيه ElevenLabs] تعذر الاتصال: {exc}")
 
     edge_voice = voice_cfg.get("edge_tts_voice", "ar-SA-HamedNeural")
-    edge_rate = voice_cfg.get("edge_tts_rate", "+8%")
+    edge_rate = voice_cfg.get("edge_tts_rate", "+6%")
     for attempt in range(3):
         try:
             cmd = [
@@ -372,7 +379,7 @@ def synthesize_voiceover_smart(text: str, output_mp3: Path, config: Dict[str, An
             print(f"   [إعادة محاولة الصوت] {attempt + 1}: {exc}")
             time.sleep(2)
 
-    raise RuntimeError("فشل توليد التعليق الصوتي من جميع المحركات.")
+    raise RuntimeError("فشل توليد التعليق الصوتي.")
 
 
 def run_ffmpeg(cmd: List[str]) -> None:
@@ -395,13 +402,13 @@ def render_pro_motion_video(script_data: Dict[str, Any], articles: List[Dict[str
             img_b = extract_og_image_from_url(art.get("link", ""))
             if img_b:
                 news_images.append(img_b)
-            if len(news_images) >= 2:
+            if len(news_images) >= 1:
                 break
 
     prepared_scenes: List[Dict[str, Any]] = []
-    topic_short = script_data.get("topic", "نبض AI")[:26]
+    topic_short = script_data.get("topic", "تقرير الذكاء الاصطناعي")[:26]
     for idx, scene in enumerate(scenes):
-        print(f"   [تجهيز مشهد {idx + 1}/{len(scenes)}] الصوت + الصور...")
+        print(f"   [تجهيز مشهد {idx + 1}/{len(scenes)}] الصوت + الصور التحريرية...")
         mp3_path = BUILD_DIR / f"scene_{idx}.mp3"
         duration = synthesize_voiceover_smart(scene.get("narration", ""), mp3_path, config)
         clip_duration = round(duration + 0.3, 2)
@@ -419,7 +426,7 @@ def render_pro_motion_video(script_data: Dict[str, Any], articles: List[Dict[str
                 "badge": scene.get("badge", f"مشهد {idx + 1}"),
                 "headline": scene.get("headline", ""),
                 "subtext": scene.get("subtext", ""),
-                "source_label": scene.get("source_label", "تغطية AI"),
+                "source_label": scene.get("source_label", "رصد تقني"),
                 "narration": scene.get("narration", ""),
                 "image_data_uri": img_uri
             }
@@ -443,7 +450,7 @@ def render_pro_motion_video(script_data: Dict[str, Any], articles: List[Dict[str
             for f_num in range(item["total_frames"]):
                 t = f_num / fps
                 page.evaluate("window.renderAt", t)
-                page.screenshot(path=str(frames_dir / f"f_{f_num:04d}.jpg"), type="jpeg", quality=90)
+                page.screenshot(path=str(frames_dir / f"f_{f_num:04d}.jpg"), type="jpeg", quality=92)
 
             seg_mp4 = BUILD_DIR / f"segment_{idx}.mp4"
             run_ffmpeg([
@@ -464,32 +471,17 @@ def render_pro_motion_video(script_data: Dict[str, Any], articles: List[Dict[str
     concat_txt = BUILD_DIR / "concat_list.txt"
     concat_txt.write_text("\n".join([f"file '{seg.resolve()}'" for seg in segment_files]), encoding="utf-8")
 
-    raw_mp4 = BUILD_DIR / "raw_merged.mp4"
+    final_mp4 = BUILD_DIR / "final_editorial_short.mp4"
     run_ffmpeg([
         "ffmpeg", "-y",
         "-f", "concat", "-safe", "0",
         "-i", str(concat_txt),
         "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
-        str(raw_mp4)
+        "-movflags", "+faststart",
+        str(final_mp4)
     ])
-
-    final_mp4 = BUILD_DIR / "final_pro_short.mp4"
-    try:
-        run_ffmpeg([
-            "ffmpeg", "-y",
-            "-i", str(raw_mp4),
-            "-f", "lavfi", "-i", "sine=frequency=98:duration=90,volume=0.02,lowpass=f=260",
-            "-filter_complex", "[0:a][1:a]amix=inputs=2:duration=first:dropout_transition=2[aout]",
-            "-map", "0:v", "-map", "[aout]",
-            "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-            "-movflags", "+faststart",
-            str(final_mp4)
-        ])
-        return final_mp4
-    except Exception:
-        raw_mp4.replace(final_mp4)
-        return final_mp4
+    return final_mp4
 
 
 def get_authenticated_youtube_service():
@@ -512,7 +504,7 @@ def get_authenticated_youtube_service():
 
 def upload_video_to_youtube(video_path: Path, script_data: Dict[str, Any], config: Dict[str, Any]) -> str:
     youtube = get_authenticated_youtube_service()
-    title = script_data.get("title", "أحدث تطورات الذكاء الاصطناعي #shorts")[:95]
+    title = script_data.get("title", "تقرير الذكاء الاصطناعي اليومي #shorts")[:95]
     if "#shorts" not in title.lower():
         title = f"{title} #shorts"
 
@@ -548,12 +540,12 @@ def upload_video_to_youtube(video_path: Path, script_data: Dict[str, Any], confi
                 raise
 
     video_id = response["id"]
-    print(f"[نجاح] تم نشر المقطع الاحترافي بنجاح! الرابط: https://www.youtube.com/shorts/{video_id}")
+    print(f"[نجاح] تم نشر التقرير التحريري بنجاح! الرابط: https://www.youtube.com/shorts/{video_id}")
     return video_id
 
 
 def main() -> None:
-    print("=== بدء تشغيل استوديو الذكاء الاصطناعي الاحترافي v2.3 ===")
+    print("=== بدء تشغيل الاستوديو التحريري الفاخر v3.0 ===")
     config = load_config()
     past_titles = load_history()
 
@@ -561,11 +553,11 @@ def main() -> None:
     articles = fetch_breaking_ai_news()
     print(f"   تم رصد {len(articles)} خبر/إطلاق حديث.")
 
-    print("2. كتابة السكربت العربي الفيروسي...")
+    print("2. كتابة التقرير التحريري الرصين...")
     script_data = generate_breaking_ai_script(config, past_titles, articles)
     print(f"   العنوان: {script_data.get('title')}")
 
-    print("3. الريندر الاحترافي (HTML5 30fps + صوت ElevenLabs/البديل + صور حقيقية و Nano Banana)...")
+    print("3. الريندر التحريري الفاخر (بيج، أسود، أبيض، بني @ 30fps)...")
     final_video = render_pro_motion_video(script_data, articles, config)
 
     print("4. الرفع المباشر إلى يوتيوب عبر YouTube Data API v3...")

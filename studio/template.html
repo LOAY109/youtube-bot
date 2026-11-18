@@ -5,17 +5,30 @@
   <meta name="viewport" content="width=1080, height=1920, initial-scale=1.0" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@700;800;900&family=IBM+Plex+Sans+Arabic:wght@500;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       width: 1080px;
       height: 1920px;
       overflow: hidden;
-      background: #050812;
-      color: #ffffff;
-      font-family: 'Cairo', 'IBM Plex Sans Arabic', sans-serif;
+      background: #F4EFE6;
+      color: #141210;
+      font-family: 'IBM Plex Sans Arabic', sans-serif;
       direction: rtl;
+    }
+
+    /* لوحة الألوان الرسمية حصرياً: بيج، أسود، أبيض، بني وتدرجاتها فقط */
+    :root {
+      --bg-beige: #F4EFE6;
+      --bg-sand: #E8DFD1;
+      --surface-white: #FAF8F4;
+      --ink-black: #141210;
+      --ink-charcoal: #2B2520;
+      --brown-dark: #3E2A1F;
+      --brown-warm: #6E4F3A;
+      --brown-muted: #9C7E65;
+      --hairline: rgba(62, 42, 31, 0.22);
     }
 
     .stage {
@@ -23,40 +36,26 @@
       width: 1080px;
       height: 1920px;
       overflow: hidden;
-      background: radial-gradient(circle at 20% 15%, #111d3a 0%, #060914 60%, #03050b 100%);
+      background: linear-gradient(165deg, #FAF7F2 0%, #F2EAE0 52%, #E5D9C8 100%);
     }
 
-    /* خلفية المشهد المموهة لإعطاء عمق سينمائي */
-    .bg-blur {
+    /* نسيج ورقي تحريري خفيف جداً */
+    .paper-grain {
       position: absolute;
-      inset: -60px;
-      background-size: cover;
-      background-position: center;
-      filter: blur(36px) brightness(0.32) saturate(1.35);
-      transform: scale(1.12);
+      inset: 0;
+      background-image: radial-gradient(rgba(62, 42, 31, 0.045) 1px, transparent 0);
+      background-size: 28px 28px;
       z-index: 1;
     }
 
-    /* إضاءة أورورا متحركة */
-    .orb {
+    /* إطار هندسي خارجي أنيق مثل المجلات الرسمية */
+    .outer-frame {
       position: absolute;
-      border-radius: 50%;
-      filter: blur(110px);
-      opacity: 0.42;
+      inset: 38px;
+      border: 1.5px solid var(--hairline);
+      border-radius: 20px;
       z-index: 2;
-    }
-    .orb-1 { width: 620px; height: 620px; top: -120px; right: -140px; background: var(--accent, #38bdf8); }
-    .orb-2 { width: 560px; height: 560px; bottom: -100px; left: -120px; background: #a855f7; }
-
-    /* شبكة تقنية خفيفة */
-    .grid-overlay {
-      position: absolute;
-      inset: 0;
-      background-image:
-        linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px);
-      background-size: 72px 72px;
-      z-index: 3;
+      pointer-events: none;
     }
 
     .content {
@@ -64,266 +63,241 @@
       z-index: 10;
       width: 100%;
       height: 100%;
-      padding: 88px 64px 100px;
+      padding: 76px 72px 86px;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
     }
 
-    /* شريط التقدم العلوي */
-    .top-bar {
+    /* شريط الترويسة التحريرية العلوية */
+    .top-section {
       display: flex;
       flex-direction: column;
-      gap: 26px;
+      gap: 24px;
     }
+
     .progress-track {
       display: flex;
-      gap: 12px;
+      gap: 10px;
       width: 100%;
     }
     .progress-seg {
       flex: 1;
-      height: 10px;
+      height: 6px;
       border-radius: 999px;
-      background: rgba(255, 255, 255, 0.16);
+      background: rgba(62, 42, 31, 0.14);
       overflow: hidden;
     }
     .progress-fill {
       height: 100%;
       width: 0%;
       border-radius: 999px;
-      background: linear-gradient(90deg, var(--accent, #38bdf8), #c084fc);
-      box-shadow: 0 0 18px var(--accent, #38bdf8);
+      background: linear-gradient(90deg, var(--brown-dark), var(--brown-warm));
     }
 
-    .header-meta {
+    .masthead {
       display: flex;
       align-items: center;
       justify-content: space-between;
+      padding-bottom: 20px;
+      border-bottom: 2px solid var(--ink-black);
     }
-    .live-pill {
+
+    .category-badge {
       display: inline-flex;
       align-items: center;
-      gap: 14px;
-      padding: 14px 28px;
-      border-radius: 999px;
-      background: rgba(15, 23, 42, 0.78);
-      border: 2px solid rgba(56, 189, 248, 0.55);
-      backdrop-filter: blur(16px);
-      font-size: 30px;
-      font-weight: 800;
-      color: #f8fafc;
-      box-shadow: 0 10px 30px rgba(0,0,0,0.35);
-    }
-    .live-dot {
-      width: 16px;
-      height: 16px;
-      border-radius: 50%;
-      background: var(--accent, #38bdf8);
-      box-shadow: 0 0 16px var(--accent, #38bdf8);
-    }
-    .brand-tag {
-      font-size: 28px;
+      gap: 12px;
+      padding: 10px 24px;
+      background: var(--ink-black);
+      color: #FAF8F4;
+      font-size: 26px;
       font-weight: 700;
-      color: rgba(226, 232, 240, 0.85);
-      padding: 12px 24px;
-      border-radius: 18px;
-      background: rgba(255,255,255,0.06);
-      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 8px;
+      letter-spacing: 0.2px;
+    }
+    .category-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: #D6C3A9;
     }
 
-    /* العنوان الحركي الرئيسي */
-    .headline-box {
-      text-align: center;
-      margin-top: 10px;
-      padding: 0 12px;
-    }
-    .headline {
-      font-size: 74px;
-      font-weight: 900;
-      line-height: 1.24;
-      color: #ffffff;
-      text-shadow: 0 10px 35px rgba(0,0,0,0.65);
-      letter-spacing: -0.5px;
-    }
-    .headline-accent {
-      display: inline-block;
-      height: 8px;
-      width: 240px;
-      border-radius: 999px;
-      margin-top: 18px;
-      background: linear-gradient(90deg, transparent, var(--accent, #38bdf8), #a855f7, transparent);
-    }
-    .subtext {
-      margin-top: 18px;
-      font-family: 'IBM Plex Sans Arabic', 'Cairo', sans-serif;
-      font-size: 36px;
+    .edition-tag {
+      font-size: 26px;
       font-weight: 600;
-      color: #bae6fd;
-      line-height: 1.45;
+      color: var(--brown-warm);
     }
 
-    /* إطار الصورة السينمائي ثلاثي الأبعاد */
-    .media-wrapper {
+    /* العنوان التحريري الفاخر */
+    .headline-section {
+      text-align: right;
+      padding: 8px 4px;
+    }
+
+    .headline {
+      font-family: 'Amiri', 'IBM Plex Sans Arabic', serif;
+      font-size: 82px;
+      font-weight: 700;
+      line-height: 1.24;
+      color: var(--ink-black);
+    }
+
+    .subtext {
+      margin-top: 16px;
+      font-size: 34px;
+      font-weight: 500;
+      color: var(--brown-warm);
+      line-height: 1.5;
+      border-right: 5px solid var(--brown-dark);
+      padding-right: 20px;
+    }
+
+    /* إطار الصورة التحريرية النظيف */
+    .media-frame {
       position: relative;
       width: 100%;
       height: 760px;
-      border-radius: 44px;
-      padding: 6px;
-      background: linear-gradient(135deg, rgba(56,189,248,0.85), rgba(168,85,247,0.65), rgba(255,255,255,0.12));
-      box-shadow: 0 32px 80px rgba(0, 0, 0, 0.65), 0 0 60px rgba(56, 189, 248, 0.18);
-      overflow: hidden;
+      background: #FFFFFF;
+      padding: 16px;
+      border: 1.5px solid var(--hairline);
+      border-radius: 18px;
+      box-shadow: 0 24px 60px rgba(30, 22, 16, 0.12);
     }
+
     .media-inner {
       position: relative;
       width: 100%;
       height: 100%;
-      border-radius: 38px;
+      border-radius: 10px;
       overflow: hidden;
-      background: #0b1120;
+      background: #1C1917;
     }
+
     .media-img {
       width: 100%;
       height: 100%;
       object-fit: cover;
+      /* تدرج لوني دافئ متناسق مع هوية البيج والبني والأسود */
+      filter: contrast(1.06) sepia(0.14) saturate(0.92);
       transform-origin: center center;
     }
-    .media-vignette {
+
+    .media-caption-bar {
       position: absolute;
-      inset: 0;
-      background: linear-gradient(180deg, rgba(5,8,18,0.08) 0%, rgba(5,8,18,0.0) 55%, rgba(5,8,18,0.65) 100%);
-    }
-    .source-chip {
-      position: absolute;
-      bottom: 24px;
-      right: 26px;
-      padding: 10px 22px;
-      border-radius: 16px;
-      background: rgba(5, 8, 18, 0.72);
-      border: 1px solid rgba(255,255,255,0.18);
-      backdrop-filter: blur(12px);
-      font-size: 24px;
-      font-weight: 700;
-      color: #e2e8f0;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      padding: 20px 26px;
+      background: linear-gradient(180deg, rgba(20,18,16,0) 0%, rgba(20,18,16,0.82) 100%);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
     }
 
-    /* صندوق الكابشن الديناميكي المتزامن */
-    .caption-card {
-      background: rgba(10, 15, 30, 0.84);
-      border: 2px solid rgba(255, 255, 255, 0.14);
-      border-radius: 36px;
+    .source-label {
+      font-size: 24px;
+      font-weight: 600;
+      color: #F4EFE6;
+      background: rgba(62, 42, 31, 0.88);
+      padding: 8px 18px;
+      border-radius: 6px;
+      border: 1px solid rgba(244, 239, 230, 0.25);
+    }
+
+    /* صندوق الترجمة والكابشن الرسمي بالأسود والأبيض والبيج */
+    .caption-panel {
+      background: var(--ink-black);
+      color: #FAF8F4;
+      border-radius: 18px;
       padding: 36px 40px;
-      backdrop-filter: blur(22px);
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
-      min-height: 250px;
+      min-height: 240px;
       display: flex;
       flex-direction: column;
       justify-content: center;
       align-items: center;
-      gap: 24px;
+      border-top: 6px solid var(--brown-warm);
+      box-shadow: 0 20px 45px rgba(20, 18, 16, 0.18);
     }
+
     .caption-words {
       display: flex;
       flex-wrap: wrap;
       justify-content: center;
       gap: 10px 14px;
-      font-size: 46px;
-      font-weight: 800;
-      line-height: 1.5;
+      font-size: 44px;
+      font-weight: 700;
+      line-height: 1.55;
       text-align: center;
     }
+
     .word {
       padding: 2px 10px;
-      border-radius: 14px;
-      color: rgba(226, 232, 240, 0.55);
+      border-radius: 8px;
+      color: rgba(244, 239, 230, 0.45);
     }
     .word.spoken {
-      color: #ffffff;
+      color: #FAF8F4;
     }
     .word.active {
-      color: #050812;
-      background: var(--accent, #38bdf8);
-      box-shadow: 0 0 26px rgba(56, 189, 248, 0.7);
-      transform: scale(1.06);
-    }
-
-    /* موجة صوتية حية */
-    .wave-row {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      height: 36px;
-    }
-    .wave-bar {
-      width: 7px;
-      border-radius: 999px;
-      background: linear-gradient(180deg, var(--accent, #38bdf8), #a855f7);
+      color: #141210;
+      background: #E8DFD1;
     }
   </style>
 </head>
 <body>
   <div class="stage" id="stage">
-    <div class="bg-blur" id="bgBlur"></div>
-    <div class="orb orb-1" id="orb1"></div>
-    <div class="orb orb-2" id="orb2"></div>
-    <div class="grid-overlay"></div>
+    <div class="paper-grain"></div>
+    <div class="outer-frame"></div>
 
     <div class="content">
-      <div class="top-bar">
+      <div class="top-section">
         <div class="progress-track" id="progressTrack"></div>
-        <div class="header-meta">
-          <div class="live-pill">
-            <span class="live-dot"></span>
-            <span id="badgeText">عاجل الذكاء الاصطناعي</span>
+        <div class="masthead">
+          <div class="category-badge">
+            <span class="category-dot"></span>
+            <span id="badgeText">إحاطة تقنية</span>
           </div>
-          <div class="brand-tag" id="brandTag">نبض AI</div>
+          <div class="edition-tag" id="brandTag">تقرير الذكاء الاصطناعي</div>
         </div>
       </div>
 
-      <div class="headline-box" id="headlineBox">
+      <div class="headline-section" id="headlineBox">
         <div class="headline" id="headlineText"></div>
-        <div class="headline-accent"></div>
         <div class="subtext" id="subtextText"></div>
       </div>
 
-      <div class="media-wrapper" id="mediaWrapper">
+      <div class="media-frame" id="mediaWrapper">
         <div class="media-inner">
-          <img class="media-img" id="mediaImg" src="" alt="AI visual" />
-          <div class="media-vignette"></div>
-          <div class="source-chip" id="sourceChip">تغطية حصرية</div>
+          <img class="media-img" id="mediaImg" src="" alt="Editorial Visual" />
+          <div class="media-caption-bar">
+            <span class="source-label" id="sourceChip">تقرير تحليلي</span>
+          </div>
         </div>
       </div>
 
-      <div class="caption-card" id="captionCard">
+      <div class="caption-panel" id="captionCard">
         <div class="caption-words" id="captionWords"></div>
-        <div class="wave-row" id="waveRow"></div>
       </div>
     </div>
   </div>
 
   <script>
-    const ACCENTS = ['#38bdf8', '#a855f7', '#34d399', '#fb7185'];
     let SCENE_DATA = null;
 
-    function springEase(t) {
+    function smoothEaseOut(t) {
       if (t <= 0) return 0;
       if (t >= 1) return 1;
-      return 1 - Math.exp(-7 * t) * Math.cos(10 * t);
+      return 1 - Math.pow(1 - t, 3);
     }
 
     window.setupScene = function(data) {
       SCENE_DATA = data;
-      const accent = ACCENTS[data.scene_index % ACCENTS.length];
-      document.documentElement.style.setProperty('--accent', accent);
-
-      document.getElementById('bgBlur').style.backgroundImage = `url('${data.image_data_uri}')`;
       document.getElementById('mediaImg').src = data.image_data_uri;
-      document.getElementById('badgeText').textContent = data.badge || 'تحديث ذكاء اصطناعي';
-      document.getElementById('brandTag').textContent = data.topic_short || 'نبض AI';
+      document.getElementById('badgeText').textContent = data.badge || 'تقرير الذكاء الاصطناعي';
+      document.getElementById('brandTag').textContent = data.topic_short || 'إحاطة تقنية';
       document.getElementById('headlineText').textContent = data.headline || '';
       document.getElementById('subtextText').textContent = data.subtext || '';
-      document.getElementById('sourceChip').textContent = data.source_label || 'تحليل تقني عاجل';
+      document.getElementById('sourceChip').textContent = data.source_label || 'رصد تقني';
 
       const track = document.getElementById('progressTrack');
       track.innerHTML = '';
@@ -349,16 +323,6 @@
         span.textContent = w;
         wordsBox.appendChild(span);
       });
-
-      const waveRow = document.getElementById('waveRow');
-      waveRow.innerHTML = '';
-      for (let i = 0; i < 24; i++) {
-        const bar = document.createElement('div');
-        bar.className = 'wave-bar';
-        bar.id = `bar-${i}`;
-        bar.style.height = '12px';
-        waveRow.appendChild(bar);
-      }
     };
 
     window.renderAt = function(t) {
@@ -366,35 +330,24 @@
       const dur = Math.max(SCENE_DATA.duration, 1.0);
       const p = Math.max(0, Math.min(1, t / dur));
 
-      // شريط التقدم للمشهد الحالي
       const curFill = document.getElementById(`seg-fill-${SCENE_DATA.scene_index}`);
       if (curFill) curFill.style.width = `${(p * 100).toFixed(2)}%`;
 
-      // حركة دخول سبرينج للعنوان والبطاقة
-      const enterT = Math.min(1, t / 0.55);
-      const s = springEase(enterT);
+      const enterT = Math.min(1, t / 0.5);
+      const e = smoothEaseOut(enterT);
       const headlineBox = document.getElementById('headlineBox');
-      headlineBox.style.opacity = Math.min(1, t / 0.3);
-      headlineBox.style.transform = `translateY(${((1 - s) * 34).toFixed(2)}px)`;
+      headlineBox.style.opacity = e.toFixed(3);
+      headlineBox.style.transform = `translateY(${((1 - e) * 22).toFixed(2)}px)`;
 
-      // حركة كاميرا Ken Burns + إمالة 3D خفيفة للصورة
+      // حركة كاميرا تحريرية هادئة وراقية
       const mediaImg = document.getElementById('mediaImg');
-      const zoom = 1.0 + p * 0.13;
-      const panX = Math.sin(p * Math.PI) * 14;
-      mediaImg.style.transform = `scale(${zoom.toFixed(4)}) translateX(${panX.toFixed(2)}px)`;
+      const zoom = 1.0 + p * 0.085;
+      mediaImg.style.transform = `scale(${zoom.toFixed(4)})`;
 
-      const mediaWrapper = document.getElementById('mediaWrapper');
-      const cardScale = 0.94 + 0.06 * s;
-      mediaWrapper.style.transform = `scale(${cardScale.toFixed(4)})`;
-
-      // حركة إضاءة الأورورا
-      document.getElementById('orb1').style.transform = `translate(${Math.sin(t * 0.9) * 35}px, ${Math.cos(t * 0.7) * 28}px)`;
-      document.getElementById('orb2').style.transform = `translate(${Math.cos(t * 0.8) * 35}px, ${Math.sin(t * 0.6) * 28}px)`;
-
-      // تزامن الكابشن كلمة بكلمة (عرض نافذة ديناميكية حتى لا يزدحم النص)
+      // تزامن الكابشن كلمة بكلمة
       const words = SCENE_DATA.words || [];
       const activeIdx = Math.min(words.length - 1, Math.floor(p * words.length));
-      const windowSize = 12;
+      const windowSize = 11;
       const page = Math.floor(activeIdx / windowSize);
       const startIdx = page * windowSize;
       const endIdx = startIdx + windowSize;
@@ -407,15 +360,6 @@
         } else {
           el.style.display = 'inline-block';
           el.className = 'word' + (i === activeIdx ? ' active' : (i < activeIdx ? ' spoken' : ''));
-        }
-      }
-
-      // حركة الموجة الصوتية
-      for (let i = 0; i < 24; i++) {
-        const bar = document.getElementById(`bar-${i}`);
-        if (bar) {
-          const h = 10 + Math.abs(Math.sin(t * 8.5 + i * 0.65)) * 24;
-          bar.style.height = `${h.toFixed(1)}px`;
         }
       }
     };
