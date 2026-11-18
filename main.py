@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-استوديو أتمتة قناة أخبار الذكاء الاصطناعي الاحترافي (v2.0)
+استوديو أتمتة قناة أخبار الذكاء الاصطناعي الاحترافي (v2.1)
 - رصد مباشر لأحدث إطلاقات وتحديثات الذكاء الاصطناعي اليومية
 - جلب صور حقيقية من أخبار الإطلاق + توليد صور عبر Nano Banana (Gemini Image)
-- تعليق صوتي حصري من ElevenLabs (eleven_multilingual_v2)
-- مونتاج موشن جرافيك حقيقي 30fps بدقة 1080x1920 عبر Chromium HTML5/CSS3/SVG (نص عربي RTL أصلي 100% بدون أي انعكاس)
+- تعليق صوتي عبر ElevenLabs أولاً، مع انتقال تلقائي ذكي إلى ar-SA-HamedNeural في حال نفاد رصيد ElevenLabs
+- مونتاج موشن جرافيك حقيقي 30fps بدقة 1080x1920 عبر Chromium HTML5/CSS3/SVG (عربي RTL أصلي 100%)
 - رفع تلقائي عبر YouTube Data API v3
 """
 
+import asyncio
 import base64
 import io
 import json
@@ -60,13 +61,14 @@ def load_config() -> Dict[str, Any]:
         "category_id": "28",
         "made_for_kids": False,
         "default_language": "ar",
-        "strict_elevenlabs_only": True,
         "fps": 30,
         "width": 1080,
         "height": 1920,
         "voice": {
             "elevenlabs_voice_id": "pNInz6obpgDQGcFmaJgB",
-            "elevenlabs_model_id": "eleven_multilingual_v2"
+            "elevenlabs_model_id": "eleven_multilingual_v2",
+            "edge_tts_voice": "ar-SA-HamedNeural",
+            "edge_tts_rate": "+8%"
         }
     })
 
@@ -90,10 +92,6 @@ def save_to_history(video_id: str, script_data: Dict[str, Any]) -> None:
 
 
 def fetch_breaking_ai_news() -> List[Dict[str, str]]:
-    """
-    رصد أحدث إطلاقات وتحديثات نماذج الذكاء الاصطناعي اليومية من مصادر عالمية موثوقة
-    مع استخراج روابط المقالات للبحث عن صورها الحقيقية.
-    """
     feeds = [
         "https://news.google.com/rss/search?q=(OpenAI+OR+Gemini+OR+Claude+OR+DeepSeek+OR+Anthropic+OR+Meta+AI+OR+Grok)+new+model+OR+update+when:2d&hl=en-US&gl=US&ceid=US:en",
         "https://techcrunch.com/category/artificial-intelligence/feed/",
@@ -119,7 +117,6 @@ def fetch_breaking_ai_news() -> List[Dict[str, str]]:
 
 
 def extract_og_image_from_url(url: str) -> Optional[bytes]:
-    """جلب الصورة الرسمية الحقيقية (og:image) من مقال الخبر إن توفرت بجودة عالية."""
     if not url or "news.google.com" in url:
         return None
     try:
@@ -145,10 +142,6 @@ def extract_og_image_from_url(url: str) -> Optional[bytes]:
 
 
 def generate_image_nano_banana(prompt: str, config: Dict[str, Any]) -> Optional[bytes]:
-    """
-    توليد صورة سينمائية عالية الدقة عبر نماذج Nano Banana الرسمية في Gemini API
-    (gemini-nano-banana-2.1 / gemini-3.1-flash-image / gemini-2.5-flash-image).
-    """
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
         return None
@@ -179,7 +172,6 @@ def generate_image_nano_banana(prompt: str, config: Dict[str, Any]) -> Optional[
 
 
 def generate_image_fallback(prompt: str) -> Optional[bytes]:
-    """توليد صورة سينمائية احتياطية مجانية في حال عدم توفر رصيد مدفوع لـ Nano Banana."""
     try:
         encoded = urllib.parse.quote(f"{prompt}, cinematic dark tech lighting, ultra sharp 8k, no text, no watermark")
         url = f"https://image.pollinations.ai/prompt/{encoded}?width=1080&height=1080&nologo=true&seed={int(time.time() * 100) % 99999}"
@@ -192,11 +184,6 @@ def generate_image_fallback(prompt: str) -> Optional[bytes]:
 
 
 def prepare_scene_image_data_uri(scene: Dict[str, Any], news_images: List[bytes], scene_idx: int, config: Dict[str, Any]) -> str:
-    """
-    تجهيز صورة المشهد بأفضل مصدر متاح:
-    - المشهد الأول يستخدم صورة الخبر الحقيقية إن وجدت
-    - بقية المشاهد تستخدم Nano Banana ثم المولد الاحتياطي ثم خلفية متدرجة
-    """
     img_bytes: Optional[bytes] = None
     if scene_idx == 0 and news_images:
         img_bytes = news_images[0]
@@ -218,7 +205,6 @@ def prepare_scene_image_data_uri(scene: Dict[str, Any], news_images: List[bytes]
         b64 = base64.b64encode(buf.getvalue()).decode("ascii")
         return f"data:image/jpeg;base64,{b64}"
 
-    # خلفية داكنة متدرجة احتياطية كآخر خيار
     im = Image.new("RGB", (1080, 1080), (14, 23, 42))
     buf = io.BytesIO()
     im.save(buf, format="JPEG", quality=85)
@@ -236,7 +222,6 @@ def extract_json_object(raw_text: str) -> Dict[str, Any]:
 
 
 def generate_breaking_ai_script(config: Dict[str, Any], past_titles: List[str], articles: List[Dict[str, str]]) -> Dict[str, Any]:
-    """توليد سكربت عربي فيروسي لأهم حدث ذكاء اصطناعي اليوم مع بديل تلقائي ضد أخطاء 503."""
     avoid_list = "، ".join(past_titles[-25:]) if past_titles else "لا توجد مقاطع سابقة"
     news_lines = "\n".join([f"- {a['title']}" for a in articles]) if articles else "- أحدث إطلاقات نماذج الذكاء الاصطناعي اليوم"
 
@@ -340,50 +325,57 @@ def generate_breaking_ai_script(config: Dict[str, Any], past_titles: List[str], 
     raise RuntimeError("تعذر توليد السكربت اليومي.")
 
 
-def synthesize_voiceover_elevenlabs(text: str, output_mp3: Path, config: Dict[str, Any]) -> float:
-    """
-    توليد التعليق الصوتي حصرياً عبر ElevenLabs API (eleven_multilingual_v2).
-    """
-    el_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
-    if not el_key:
-        raise RuntimeError("المفتاح السري ELEVENLABS_API_KEY غير موجود في GitHub Secrets.")
-    if not el_key.startswith("sk_"):
-        raise RuntimeError(
-            "المفتاح المضاف في ELEVENLABS_API_KEY يبدو أنه Key ID وليس API Key! "
-            "يجب أن يبدأ مفتاح ElevenLabs بـ sk_ (تنسخه لحظة إنشائه من لوحة ElevenLabs -> API Keys)."
-        )
+async def synthesize_voiceover_edge(text: str, output_mp3: Path, voice: str, rate: str) -> None:
+    import edge_tts
+    communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate)
+    await communicate.save(str(output_mp3))
 
+
+def synthesize_voiceover_smart(text: str, output_mp3: Path, config: Dict[str, Any]) -> float:
+    """
+    الأولوية الأولى: ElevenLabs (eleven_multilingual_v2).
+    الانتقال الاحتياطي التلقائي: في حال نفاد رصيد ElevenLabs (quota_exceeded) ينتقل لصوت عربي سعودي طبيعي (ar-SA-HamedNeural) حتى لا يتوقف النشر اليومي.
+    """
     voice_cfg = config.get("voice", {})
+    el_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
     voice_id = os.environ.get("ELEVENLABS_VOICE_ID", "").strip() or voice_cfg.get("elevenlabs_voice_id", "pNInz6obpgDQGcFmaJgB")
     model_id = voice_cfg.get("elevenlabs_model_id", "eleven_multilingual_v2")
 
-    url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
-    headers = {
-        "xi-api-key": el_key,
-        "Content-Type": "application/json",
-        "Accept": "audio/mpeg"
-    }
-    body = {
-        "text": text,
-        "model_id": model_id,
-        "voice_settings": {
-            "stability": voice_cfg.get("stability", 0.45),
-            "similarity_boost": voice_cfg.get("similarity_boost", 0.78),
-            "style": voice_cfg.get("style", 0.35),
-            "use_speaker_boost": True
-        }
-    }
+    if el_key and el_key.startswith("sk_"):
+        try:
+            url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
+            headers = {"xi-api-key": el_key, "Content-Type": "application/json", "Accept": "audio/mpeg"}
+            body = {
+                "text": text,
+                "model_id": model_id,
+                "voice_settings": {
+                    "stability": voice_cfg.get("stability", 0.45),
+                    "similarity_boost": voice_cfg.get("similarity_boost", 0.78),
+                    "style": voice_cfg.get("style", 0.35),
+                    "use_speaker_boost": True
+                }
+            }
+            resp = requests.post(url, headers=headers, json=body, timeout=45)
+            if resp.status_code == 200 and len(resp.content) > 1500:
+                output_mp3.write_bytes(resp.content)
+                return max(float(MP3(str(output_mp3)).info.length), 2.5)
+            else:
+                print(f"   [تنبيه ElevenLabs] استجابة {resp.status_code} (مثلاً نفاد الرصيد)، سيتم استخدام الصوت السعودي الاحتياطي...")
+        except Exception as exc:
+            print(f"   [تنبيه ElevenLabs] تعذر الاتصال: {exc}")
 
+    edge_voice = voice_cfg.get("edge_tts_voice", "ar-SA-HamedNeural")
+    edge_rate = voice_cfg.get("edge_tts_rate", "+8%")
     for attempt in range(3):
-        resp = requests.post(url, headers=headers, json=body, timeout=45)
-        if resp.status_code == 200 and len(resp.content) > 1500:
-            output_mp3.write_bytes(resp.content)
-            return max(float(MP3(str(output_mp3)).info.length), 2.5)
-        if resp.status_code in (401, 400):
-            raise RuntimeError(f"خطأ في مصادقة ElevenLabs ({resp.status_code}): {resp.text[:300]}")
-        time.sleep(2 * (attempt + 1))
+        try:
+            asyncio.run(synthesize_voiceover_edge(text, output_mp3, edge_voice, edge_rate))
+            if output_mp3.exists() and output_mp3.stat().st_size > 500:
+                return max(float(MP3(str(output_mp3)).info.length), 2.5)
+        except Exception as exc:
+            print(f"   [إعادة محاولة الصوت] {attempt + 1}: {exc}")
+            time.sleep(2)
 
-    raise RuntimeError(f"فشل توليد الصوت من ElevenLabs بعد 3 محاولات. آخر استجابة: {resp.status_code}")
+    raise RuntimeError("فشل توليد التعليق الصوتي من جميع المحركات.")
 
 
 def run_ffmpeg(cmd: List[str]) -> None:
@@ -393,17 +385,11 @@ def run_ffmpeg(cmd: List[str]) -> None:
 
 
 def render_pro_motion_video(script_data: Dict[str, Any], articles: List[Dict[str, str]], config: Dict[str, Any]) -> Path:
-    """
-    محرك الريندر الاحترافي 30fps عبر Chromium Playwright + HTML5/CSS3/SVG:
-    - عربي RTL أصلي 100% بدون أي انعكاس
-    - كابشن متزامن كلمة بكلمة + حركة سبرينج + موجة صوتية + صور حقيقية و Nano Banana
-    """
     scenes = script_data.get("scenes", [])
     fps = int(config.get("fps", 30))
     width = int(config.get("width", 1080))
     height = int(config.get("height", 1920))
 
-    # جلب صور حقيقية من مقالات الأخبار
     news_images: List[bytes] = []
     if config.get("visuals", {}).get("use_real_news_images", True):
         for art in articles[:6]:
@@ -422,9 +408,9 @@ def render_pro_motion_video(script_data: Dict[str, Any], articles: List[Dict[str
         page.goto(STUDIO_TEMPLATE.resolve().as_uri(), wait_until="networkidle")
 
         for idx, scene in enumerate(scenes):
-            print(f"   [مشهد {idx + 1}/{len(scenes)}] توليد صوت ElevenLabs وتجهيز الصور...")
+            print(f"   [مشهد {idx + 1}/{len(scenes)}] توليد الصوت وتجهيز الصور والموشن جرافيك...")
             mp3_path = BUILD_DIR / f"scene_{idx}.mp3"
-            duration = synthesize_voiceover_elevenlabs(scene.get("narration", ""), mp3_path, config)
+            duration = synthesize_voiceover_smart(scene.get("narration", ""), mp3_path, config)
             clip_duration = round(duration + 0.3, 2)
             total_frames = max(int(clip_duration * fps), fps * 2)
 
@@ -560,7 +546,7 @@ def upload_video_to_youtube(video_path: Path, script_data: Dict[str, Any], confi
 
 
 def main() -> None:
-    print("=== بدء تشغيل استوديو الذكاء الاصطناعي الاحترافي v2.0 ===")
+    print("=== بدء تشغيل استوديو الذكاء الاصطناعي الاحترافي v2.1 ===")
     config = load_config()
     past_titles = load_history()
 
@@ -572,7 +558,7 @@ def main() -> None:
     script_data = generate_breaking_ai_script(config, past_titles, articles)
     print(f"   العنوان: {script_data.get('title')}")
 
-    print("3. الريندر الاحترافي (HTML5 30fps + ElevenLabs + صور حقيقية و Nano Banana)...")
+    print("3. الريندر الاحترافي (HTML5 30fps + صوت ElevenLabs/البديل + صور حقيقية و Nano Banana)...")
     final_video = render_pro_motion_video(script_data, articles, config)
 
     print("4. الرفع المباشر إلى يوتيوب عبر YouTube Data API v3...")
