@@ -11,11 +11,8 @@
 
 import asyncio
 import json
-import math
 import os
-import random
 import subprocess
-import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,7 +31,6 @@ from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload
 
 
-# إعداد المسارات الأساسية
 ROOT_DIR = Path(__file__).resolve().parent
 BUILD_DIR = ROOT_DIR / "build_output"
 HISTORY_FILE = ROOT_DIR / "history.json"
@@ -90,6 +86,31 @@ def save_to_history(video_id: str, script_data: Dict[str, Any]) -> None:
     HISTORY_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def pick_gemini_model(api_key: str) -> str:
+    """اختيار أحدث نموذج Gemini متاح ويدعم generateContent تلقائياً لتجنب أخطاء 404."""
+    list_url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
+    resp = requests.get(list_url, timeout=30)
+    resp.raise_for_status()
+    models = resp.json().get("models", [])
+
+    candidates = [
+        m["name"] for m in models
+        if "generateContent" in m.get("supportedGenerationMethods", [])
+        and "gemini" in m.get("name", "").lower()
+        and "embedding" not in m.get("name", "").lower()
+        and "vision" not in m.get("name", "").lower()
+        and "tts" not in m.get("name", "").lower()
+        and "image" not in m.get("name", "").lower()
+    ]
+    # تفضيل نماذج flash الحديثة أولاً
+    flash_models = [name for name in candidates if "flash" in name.lower() and "lite" not in name.lower()]
+    if flash_models:
+        return flash_models[-1]
+    if candidates:
+        return candidates[0]
+    raise RuntimeError("لم يتم العثور على أي نموذج Gemini متاح يدعم توليد النصوص لهذا المفتاح.")
+
+
 def generate_daily_script(config: Dict[str, Any], past_titles: List[str]) -> Dict[str, Any]:
     """
     توليد فكرة وسكربت وعنوان ووصف المقطع اليومي عبر Gemini API.
@@ -98,6 +119,9 @@ def generate_daily_script(config: Dict[str, Any], past_titles: List[str]) -> Dic
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("المتغير السري GEMINI_API_KEY غير موجود في GitHub Secrets.")
+
+    model_name = pick_gemini_model(api_key)
+    print(f"   النموذج المختار تلقائياً: {model_name}")
 
     niche = config.get("channel_niche", "معلومات تقنية وذكاء اصطناعي")
     avoid_list = "، ".join(past_titles[-20:]) if past_titles else "لا توجد مقاطع سابقة"
@@ -140,7 +164,7 @@ def generate_daily_script(config: Dict[str, Any], past_titles: List[str]) -> Dic
   ]
 }}"""
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={api_key}"
+    url = f"https://generativelanguage.googleapis.com/v1beta/{model_name}:generateContent?key={api_key}"
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
@@ -214,9 +238,9 @@ def shape_arabic(text: str) -> str:
 def load_arabic_font(size: int) -> ImageFont.FreeTypeFont:
     """البحث عن خط عربي واضح ومثبت على النظام."""
     candidates = [
-        "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf",
-        "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf",
+        "/usr/share/fonts/truetype/hosny-amiri/Amiri-Bold.ttf",
         "/usr/share/fonts/opentype/hosny-amiri/Amiri-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     ]
     for path in candidates:
@@ -242,9 +266,7 @@ def render_scene_frame(
     topic_title: str,
     output_png: Path
 ) -> None:
-    """
-    تصميم بطاقة بصرية احترافية بدقة 1080x1920 لكل مشهد بأسلوب Dark Mode Modern Bento.
-    """
+    """تصميم بطاقة بصرية احترافية بدقة 1080x1920 لكل مشهد بأسلوب Dark Mode Modern Bento."""
     width, height = 1080, 1920
     palettes = [
         ((10, 15, 30), (24, 43, 89), (56, 189, 248)),
@@ -330,10 +352,7 @@ def render_scene_frame(
 
 
 def render_full_short_video(script_data: Dict[str, Any], config: Dict[str, Any]) -> Path:
-    """
-    تحويل المشاهد الأربعة والتعليق الصوتي إلى فيديو MP4 عمودي (1080x1920 @ 30fps)
-    مع حركة تقريب ناعمة (Ken Burns Zoom).
-    """
+    """تحويل المشاهد الأربعة والتعليق الصوتي إلى فيديو MP4 عمودي (1080x1920 @ 30fps)."""
     scenes = script_data.get("scenes", [])
     if not scenes:
         raise ValueError("السكربت المولد لا يحتوي على مشاهد.")
@@ -394,10 +413,7 @@ def render_full_short_video(script_data: Dict[str, Any], config: Dict[str, Any])
 
 
 def get_authenticated_youtube_service():
-    """
-    إنشاء اتصال موثق مع YouTube Data API v3 باستخدام Refresh Token لتجديد الصلاحية تلقائياً بدون تدخل بشري.
-    المرجع الرسمي: https://developers.google.com/youtube/data/guides/authentication
-    """
+    """إنشاء اتصال موثق مع YouTube Data API v3 باستخدام Refresh Token لتجديد الصلاحية تلقائياً."""
     client_id = os.environ.get("YOUTUBE_CLIENT_ID", "").strip()
     client_secret = os.environ.get("YOUTUBE_CLIENT_SECRET", "").strip()
     refresh_token = os.environ.get("YOUTUBE_REFRESH_TOKEN", "").strip()
@@ -425,10 +441,7 @@ def upload_video_to_youtube(
     script_data: Dict[str, Any],
     config: Dict[str, Any]
 ) -> str:
-    """
-    رفع الفيديو إلى القناة عبر نقطة النهاية الرسمية videos.insert مع دعم الاستئناف التلقائي (Resumable Upload).
-    المرجع الرسمي: https://developers.google.com/youtube/data/reference/rest/v3/videos/insert
-    """
+    """رفع الفيديو إلى القناة عبر نقطة النهاية الرسمية videos.insert."""
     youtube = get_authenticated_youtube_service()
 
     title = script_data.get("title", "معلومة تقنية جديدة #shorts")[:95]
