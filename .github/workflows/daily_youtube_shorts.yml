@@ -1,6 +1,4 @@
-# سير عمل GitHub Actions للإنتاج والنشر اليومي التلقائي على يوتيوب
-# المرجع الرسمي لجدولة المهام: https://docs.github.com/actions/using-workflows/events-that-trigger-workflows
-# المرجع الرسمي لواجهة يوتيوب: https://developers.google.com/youtube/data/guides/uploading_a_video
+# سير عمل GitHub Actions للإنتاج والنشر اليومي التلقائي الاحترافي على يوتيوب
 
 name: Daily YouTube Shorts Auto-Producer & Uploader
 
@@ -8,15 +6,15 @@ on:
   schedule:
     # يعمل يومياً الساعة 15:00 بتوقيت UTC (الساعة 6:00 مساءً بتوقيت السعودية GMT+3)
     - cron: '0 15 * * *'
-  workflow_dispatch: # يتيح لك تشغيل البوت يدوياً بضغطة زر من تبويب Actions للتجربة
+  workflow_dispatch:
 
 permissions:
-  contents: write # لحفظ سجل المقاطع المنشورة (history.json) ومنع تكرار الأفكار
+  contents: write
 
 jobs:
   produce-and-upload:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - name: 1. سحب ملفات المستودع (Checkout Repository)
@@ -41,9 +39,11 @@ jobs:
           python -m pip install --upgrade pip -q
           pip install -r requirements.txt -q
 
-      - name: 5. إنتاج المقطع ورفعه إلى يوتيوب (Generate & Upload Short)
+      - name: 5. إنتاج المقطع الاحترافي ورفعه إلى يوتيوب (Produce & Upload Pro Short)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}

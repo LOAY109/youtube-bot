@@ -1,13 +1,17 @@
 {
-  "channel_niche": "معلومات تقنية وذكاء اصطناعي سريعة ومدهشة",
-  "Target_Audience": "الجمهور العربي في السعودية والخليج المهتم بالتقنية والمستقبل",
-  "video_duration_seconds": 35,
+  "channel_niche": "معلومات تقنية وذكاء اصطناعي وغرائب مستقبلية بأسلوب فيروسي سريع",
+  "Target_Audience": "الجمهور العربي في السعودية والخليج",
   "privacy_status": "public",
   "category_id": "28",
   "made_for_kids": false,
   "default_language": "ar",
+  "enable_trending_research": true,
+  "enable_ai_backgrounds": true,
+  "enable_ambient_music": true,
   "voice": {
-    "provider": "auto",
+    "provider": "elevenlabs_first",
+    "elevenlabs_voice_id": "pNInz6obpgDQGcFmaJgB",
+    "elevenlabs_model_id": "eleven_multilingual_v2",
     "fish_audio_model": "s2.1-pro-free",
     "edge_tts_voice": "ar-SA-HamedNeural",
     "edge_tts_rate": "+8%"
