@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-استوديو أتمتة قناة أخبار الذكاء الاصطناعي الاحترافي (v2.2)
+استوديو أتمتة قناة أخبار الذكاء الاصطناعي الاحترافي (v2.3)
 - رصد مباشر لأحدث إطلاقات وتحديثات الذكاء الاصطناعي اليومية
 - جلب صور حقيقية من أخبار الإطلاق + توليد صور عبر Nano Banana (Gemini Image)
-- تعليق صوتي عبر ElevenLabs أولاً، مع انتقال تلقائي ذكي إلى ar-SA-HamedNeural عبر CLI (بدون أي تعارض مع Playwright)
-- مونتاج موشن جرافيك حقيقي 30fps بدقة 1080x1920 عبر Chromium HTML5/CSS3/SVG (عربي RTL أصلي 100%)
+- تعليق صوتي عبر ElevenLabs أولاً، مع انتقال تلقائي ذكي إلى ar-SA-HamedNeural عبر CLI
+- مونتاج موشن جرافيك حقيقي 30fps بدقة 1080x1920 عبر Chromium HTML5/CSS3/SVG (عربي RTL أصلي 100% + انتظار اكتمال الخطوط)
 - رفع تلقائي عبر YouTube Data API v3
 """
 
@@ -14,6 +14,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import time
 import urllib.parse
@@ -325,10 +326,6 @@ def generate_breaking_ai_script(config: Dict[str, Any], past_titles: List[str], 
 
 
 def synthesize_voiceover_smart(text: str, output_mp3: Path, config: Dict[str, Any]) -> float:
-    """
-    الأولوية الأولى: ElevenLabs (eleven_multilingual_v2).
-    البديل التلقائي: edge-tts CLI (ar-SA-HamedNeural) في عملية مستقلة بدون أي تعارض مع event loop.
-    """
     voice_cfg = config.get("voice", {})
     el_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
     voice_id = os.environ.get("ELEVENLABS_VOICE_ID", "").strip() or voice_cfg.get("elevenlabs_voice_id", "pNInz6obpgDQGcFmaJgB")
@@ -379,6 +376,8 @@ def synthesize_voiceover_smart(text: str, output_mp3: Path, config: Dict[str, An
 
 
 def run_ffmpeg(cmd: List[str]) -> None:
+    if not shutil.which("ffmpeg"):
+        raise RuntimeError("برنامج ffmpeg غير مثبت على النظام.")
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     if proc.returncode != 0:
         raise RuntimeError(f"فشل FFmpeg:\n{proc.stderr[-1200:]}")
@@ -390,7 +389,6 @@ def render_pro_motion_video(script_data: Dict[str, Any], articles: List[Dict[str
     width = int(config.get("width", 1080))
     height = int(config.get("height", 1920))
 
-    # 1. جلب الصور الحقيقية أولاً
     news_images: List[bytes] = []
     if config.get("visuals", {}).get("use_real_news_images", True):
         for art in articles[:6]:
@@ -400,7 +398,6 @@ def render_pro_motion_video(script_data: Dict[str, Any], articles: List[Dict[str
             if len(news_images) >= 2:
                 break
 
-    # 2. تجهيز الصوت والصور لجميع المشاهد قبل فتح متصفح Playwright
     prepared_scenes: List[Dict[str, Any]] = []
     topic_short = script_data.get("topic", "نبض AI")[:26]
     for idx, scene in enumerate(scenes):
@@ -428,12 +425,12 @@ def render_pro_motion_video(script_data: Dict[str, Any], articles: List[Dict[str
             }
         })
 
-    # 3. ريندر الإطارات بدقة 1080x1920 @ 30fps عبر Chromium Playwright
     segment_files: List[Path] = []
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
         page.goto(STUDIO_TEMPLATE.resolve().as_uri(), wait_until="networkidle")
+        page.evaluate("() => document.fonts.ready")
 
         for item in prepared_scenes:
             idx = item["idx"]
@@ -556,7 +553,7 @@ def upload_video_to_youtube(video_path: Path, script_data: Dict[str, Any], confi
 
 
 def main() -> None:
-    print("=== بدء تشغيل استوديو الذكاء الاصطناعي الاحترافي v2.2 ===")
+    print("=== بدء تشغيل استوديو الذكاء الاصطناعي الاحترافي v2.3 ===")
     config = load_config()
     past_titles = load_history()
 

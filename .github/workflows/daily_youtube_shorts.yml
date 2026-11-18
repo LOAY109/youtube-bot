@@ -20,19 +20,27 @@ jobs:
       - name: 1. سحب ملفات المستودع (Checkout Repository)
         uses: actions/checkout@v4
 
-      - name: 2. إعداد بيئة بايثون (Set up Python 3.11)
+      - name: 2. تثبيت FFmpeg (Ensure FFmpeg is Installed)
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | head -n 1
+
+      - name: 3. إعداد بيئة بايثون (Set up Python 3.11)
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
           cache: 'pip'
 
-      - name: 3. تثبيت المكتبات ومتصفح الريندر Chromium (Install Dependencies & Playwright)
+      - name: 4. تثبيت المكتبات ومتصفح الريندر Chromium (Install Dependencies & Playwright)
         run: |
           python -m pip install --upgrade pip -q
           pip install -r requirements.txt -q
           playwright install chromium
 
-      - name: 4. إنتاج المقطع الاحترافي ورفعه إلى يوتيوب (Produce Pro AI Short & Upload)
+      - name: 5. إنتاج المقطع الاحترافي ورفعه إلى يوتيوب (Produce Pro AI Short & Upload)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
@@ -43,7 +51,7 @@ jobs:
         run: |
           python main.py
 
-      - name: 5. تحديث سجل الأفكار المنشورة لمنع التكرار (Update Published History)
+      - name: 6. تحديث سجل الأفكار المنشورة لمنع التكرار (Update Published History)
         run: |
           git config --local user.email "actions@github.com"
           git config --local user.name "YouTube Auto Bot"
