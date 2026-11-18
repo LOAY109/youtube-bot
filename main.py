@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-استوديو الموشن جرافيك التحريري الفاخر لأخبار الذكاء الاصطناعي (v4.0 — Claude Motion Style)
+استوديو الموشن جرافيك التحريري الفاخر لأخبار الذكاء الاصطناعي (v4.1 — Claude Motion Style + Strict ElevenLabs)
 - بدون شريط علوي، بدون صندوق سكريبت سفلي، بدون مربعات صور ثابتة أو فارغة
 - 4 مشاهد موشن جرافيك حقيقية بالكامل (شعار الشركة المتجهي SVG + أرقام ورسوم بيانية متحركة + بطاقات Bento + خاتمة داكنة فاخرة)
 - ألوان رسمية صارمة: بيج، أسود، أبيض، بني وتدرجاتها فقط
-- صوت ElevenLabs (مع طباعة تشخيص واضح لحالة المفتاح والرصيد)
+- صوت حصري 100% من ElevenLabs بدون أي محرك بديل
 """
 
 import json
@@ -58,9 +58,7 @@ def load_config() -> Dict[str, Any]:
         "height": 1920,
         "voice": {
             "elevenlabs_voice_id": "pNInz6obpgDQGcFmaJgB",
-            "elevenlabs_model_id": "eleven_multilingual_v2",
-            "edge_tts_voice": "ar-SA-HamedNeural",
-            "edge_tts_rate": "+6%"
+            "elevenlabs_model_id": "eleven_multilingual_v2"
         }
     })
 
@@ -77,6 +75,7 @@ def save_to_history(video_id: str, script_data: Dict[str, Any]) -> None:
         "title": script_data.get("title", ""),
         "brand": script_data.get("brand", ""),
         "news_source": script_data.get("news_source", ""),
+        "voice_engine": "ElevenLabs",
         "published_at": datetime.now(timezone.utc).isoformat(),
         "youtube_url": f"https://www.youtube.com/shorts/{video_id}"
     })
@@ -228,45 +227,39 @@ def generate_motion_script(past_titles: List[str], articles: List[Dict[str, str]
 
 
 def synthesize_voiceover(text: str, output_mp3: Path, config: Dict[str, Any]) -> float:
+    """توليد الصوت حصرياً 100% من ElevenLabs فقط بدون أي صوت بديل."""
     voice_cfg = config.get("voice", {})
     el_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
+    if not el_key:
+        raise RuntimeError("المفتاح ELEVENLABS_API_KEY غير موجود في GitHub Secrets.")
+    if not el_key.startswith("sk_"):
+        raise RuntimeError("المفتاح ELEVENLABS_API_KEY غير صحيح — يجب أن يبدأ بـ sk_.")
+
     voice_id = os.environ.get("ELEVENLABS_VOICE_ID", "").strip() or voice_cfg.get("elevenlabs_voice_id", "pNInz6obpgDQGcFmaJgB")
     model_id = voice_cfg.get("elevenlabs_model_id", "eleven_multilingual_v2")
+    key_hint = f"...{el_key[-4:]}"
 
-    if el_key and el_key.startswith("sk_"):
-        key_hint = f"...{el_key[-4:]}"
-        try:
-            url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
-            headers = {"xi-api-key": el_key, "Content-Type": "application/json", "Accept": "audio/mpeg"}
-            body = {
-                "text": text,
-                "model_id": model_id,
-                "voice_settings": {"stability": 0.5, "similarity_boost": 0.78, "style": 0.25, "use_speaker_boost": True}
-            }
-            resp = requests.post(url, headers=headers, json=body, timeout=45)
-            if resp.status_code == 200 and len(resp.content) > 1500:
-                output_mp3.write_bytes(resp.content)
-                print(f"   [ElevenLabs ✅] تم توليد الصوت بنجاح بالمفتاح {key_hint}")
-                return max(float(MP3(str(output_mp3)).info.length), 2.5)
-            else:
-                print(f"   [تنبيه ElevenLabs للمفتاح {key_hint}] {resp.status_code}: {resp.text[:160]}")
-        except Exception as exc:
-            print(f"   [تنبيه ElevenLabs] {exc}")
+    url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
+    headers = {"xi-api-key": el_key, "Content-Type": "application/json", "Accept": "audio/mpeg"}
+    body = {
+        "text": text,
+        "model_id": model_id,
+        "voice_settings": {"stability": 0.5, "similarity_boost": 0.78, "style": 0.25, "use_speaker_boost": True}
+    }
 
-    edge_voice = voice_cfg.get("edge_tts_voice", "ar-SA-HamedNeural")
-    edge_rate = voice_cfg.get("edge_tts_rate", "+6%")
+    last_err = ""
     for attempt in range(3):
-        try:
-            subprocess.run(
-                ["edge-tts", "--voice", edge_voice, "--rate", edge_rate, "--text", text, "--write-media", str(output_mp3)],
-                check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
-            )
-            if output_mp3.exists() and output_mp3.stat().st_size > 500:
-                return max(float(MP3(str(output_mp3)).info.length), 2.5)
-        except Exception:
-            time.sleep(2)
+        resp = requests.post(url, headers=headers, json=body, timeout=45)
+        if resp.status_code == 200 and len(resp.content) > 1500:
+            output_mp3.write_bytes(resp.content)
+            print(f"   [ElevenLabs ✅] تم توليد الصوت بنجاح بالمفتاح {key_hint}")
+            return max(float(MP3(str(output_mp3)).info.length), 2.5)
+        last_err = f"HTTP {resp.status_code} ({key_hint}): {resp.text[:250]}"
+        if resp.status_code in (400, 401, 402, 403):
+            raise RuntimeError(f"فشل ElevenLabs الحصري — {last_err}")
+        time.sleep(2 * (attempt + 1))
 
-    raise RuntimeError("فشل توليد التعليق الصوتي.")
+    raise RuntimeError(f"فشل ElevenLabs بعد 3 محاولات — {last_err}")
 
 
 def run_ffmpeg(cmd: List[str]) -> None:
@@ -286,7 +279,7 @@ def render_claude_style_video(script_data: Dict[str, Any], config: Dict[str, Any
 
     prepared = []
     for idx, scene in enumerate(scenes):
-        print(f"   [تجهيز مشهد {idx + 1}/{len(scenes)}] ({scene.get('scene_type')}) توليد الصوت...")
+        print(f"   [تجهيز مشهد {idx + 1}/{len(scenes)}] ({scene.get('scene_type')}) توليد صوت ElevenLabs...")
         mp3_path = BUILD_DIR / f"scene_{idx}.mp3"
         duration = synthesize_voiceover(scene.get("narration", ""), mp3_path, config)
         clip_duration = round(duration + 0.35, 2)
@@ -408,12 +401,12 @@ def upload_video_to_youtube(video_path: Path, script_data: Dict[str, Any], confi
                 raise
 
     video_id = response["id"]
-    print(f"[نجاح] تم نشر مقطع الموشن جرافيك بنجاح! الرابط: https://www.youtube.com/shorts/{video_id}")
+    print(f"[نجاح] تم نشر مقطع الموشن جرافيك بصوت ElevenLabs! الرابط: https://www.youtube.com/shorts/{video_id}")
     return video_id
 
 
 def main() -> None:
-    print("=== بدء تشغيل استوديو الموشن جرافيك v4.0 (Claude Style) ===")
+    print("=== بدء تشغيل استوديو الموشن جرافيك v4.1 (Claude Style + ElevenLabs Only) ===")
     config = load_config()
     past_titles = load_history()
 
@@ -425,7 +418,7 @@ def main() -> None:
     script_data = generate_motion_script(past_titles, articles)
     print(f"   العنوان: {script_data.get('title')} | الشركة: {script_data.get('brand')}")
 
-    print("3. ريندر الموشن جرافيك الكامل (شعارات SVG + رسوم بيانية + بطاقات Bento)...")
+    print("3. ريندر الموشن جرافيك الكامل بصوت ElevenLabs حصرياً...")
     final_video = render_claude_style_video(script_data, config)
 
     print("4. الرفع المباشر إلى يوتيوب...")
