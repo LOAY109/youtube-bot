@@ -1,0 +1,15 @@
+{
+  "channel_niche": "معلومات تقنية وذكاء اصطناعي سريعة ومدهشة",
+  "Target_Audience": "الجمهور العربي في السعودية والخليج المهتم بالتقنية والمستقبل",
+  "video_duration_seconds": 35,
+  "privacy_status": "public",
+  "category_id": "28",
+  "made_for_kids": false,
+  "default_language": "ar",
+  "voice": {
+    "provider": "auto",
+    "fish_audio_model": "s2.1-pro-free",
+    "edge_tts_voice": "ar-SA-HamedNeural",
+    "edge_tts_rate": "+8%"
+  }
+}
