@@ -2,16 +2,13 @@
 # -*- coding: utf-8 -*-
 """
 نظام أتمتة قناة يوتيوب بالكامل (إنتاج + تعليق صوتي + مونتاج برمجي + رفع عبر YouTube Data API v3)
-المراجع الرسمية:
-- رفع الفيديو عبر YouTube Data API v3: https://developers.google.com/youtube/data/guides/uploading_a_video
-- مرجع نقطة النهاية videos.insert: https://developers.google.com/youtube/data/reference/rest/v3/videos/insert
-- التوثيق وتجديد رمز الدخول OAuth 2.0: https://developers.google.com/youtube/data/guides/authentication
-- جدولة GitHub Actions: https://docs.github.com/actions/using-workflows/events-that-trigger-workflows
+نسخة محصنة ضد الأخطاء المستقبلية مع آلية انتقال تلقائي بين نماذج Gemini ومحركات الصوت وإعادة المحاولة الذكية.
 """
 
 import asyncio
 import json
 import os
+import re
 import subprocess
 import time
 from datetime import datetime, timezone
@@ -86,43 +83,60 @@ def save_to_history(video_id: str, script_data: Dict[str, Any]) -> None:
     HISTORY_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def pick_gemini_model(api_key: str) -> str:
-    """اختيار أحدث نموذج Gemini متاح ويدعم generateContent تلقائياً لتجنب أخطاء 404."""
+def get_ranked_gemini_models(api_key: str) -> List[str]:
+    """
+    جلب قائمة نماذج Gemini المتاحة وترتيبها من الأكثر استقراراً وسرعة إلى البدائل
+    لتجنب أخطاء 404 أو 503 أو Timeout نهائياً.
+    """
     list_url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
     resp = requests.get(list_url, timeout=30)
     resp.raise_for_status()
     models = resp.json().get("models", [])
 
-    candidates = [
+    excluded_keywords = ("embedding", "vision", "tts", "image", "aqa", "bison", "gecko", "robotics", "computer-use")
+    valid = [
         m["name"] for m in models
         if "generateContent" in m.get("supportedGenerationMethods", [])
         and "gemini" in m.get("name", "").lower()
-        and "embedding" not in m.get("name", "").lower()
-        and "vision" not in m.get("name", "").lower()
-        and "tts" not in m.get("name", "").lower()
-        and "image" not in m.get("name", "").lower()
+        and not any(bad in m.get("name", "").lower() for bad in excluded_keywords)
     ]
-    # تفضيل نماذج flash الحديثة أولاً
-    flash_models = [name for name in candidates if "flash" in name.lower() and "lite" not in name.lower()]
-    if flash_models:
-        return flash_models[-1]
-    if candidates:
-        return candidates[0]
-    raise RuntimeError("لم يتم العثور على أي نموذج Gemini متاح يدعم توليد النصوص لهذا المفتاح.")
+
+    def score_model(name: str) -> tuple:
+        low = name.lower()
+        is_exp = any(k in low for k in ("exp", "preview", "thinking", "lite"))
+        is_flash = "flash" in low
+        is_stable_2 = any(k in low for k in ("2.5-flash", "2.0-flash", "1.5-flash"))
+        # الأولوية: نماذج Flash المستقرة، ثم أي Flash غير تجريبي، ثم البقية
+        return (
+            0 if (is_stable_2 and not is_exp) else (1 if (is_flash and not is_exp) else (2 if is_flash else 3)),
+            1 if is_exp else 0,
+            name
+        )
+
+    ranked = sorted(valid, key=score_model)
+    if not ranked:
+        raise RuntimeError("لم يتم العثور على أي نموذج Gemini متاح يدعم توليد النصوص لهذا المفتاح.")
+    return ranked
+
+
+def extract_json_object(raw_text: str) -> Dict[str, Any]:
+    """استخراج JSON بأمان حتى لو أرجع النموذج علامات Markdown."""
+    cleaned = raw_text.strip()
+    cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+    cleaned = re.sub(r"\s*```$", "", cleaned)
+    return json.loads(cleaned)
 
 
 def generate_daily_script(config: Dict[str, Any], past_titles: List[str]) -> Dict[str, Any]:
     """
-    توليد فكرة وسكربت وعنوان ووصف المقطع اليومي عبر Gemini API.
-    يُخرج 4 مشاهد مترابطة مع خطاف بصري قوي في أول 3 ثوانٍ.
+    توليد فكرة وسكربت وعنوان ووصف المقطع اليومي عبر Gemini API
+    مع تجربة عدة نماذج احتياطية تلقائياً في حال الضغط أو التعطل المؤقت (503 / Timeout).
     """
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not api_key:
         raise RuntimeError("المتغير السري GEMINI_API_KEY غير موجود في GitHub Secrets.")
 
-    model_name = pick_gemini_model(api_key)
-    print(f"   النموذج المختار تلقائياً: {model_name}")
-
+    ranked_models = get_ranked_gemini_models(api_key)
     niche = config.get("channel_niche", "معلومات تقنية وذكاء اصطناعي")
     avoid_list = "، ".join(past_titles[-20:]) if past_titles else "لا توجد مقاطع سابقة"
 
@@ -164,7 +178,6 @@ def generate_daily_script(config: Dict[str, Any], past_titles: List[str]) -> Dic
   ]
 }}"""
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/{model_name}:generateContent?key={api_key}"
     payload = {
         "contents": [{"parts": [{"text": prompt}]}],
         "generationConfig": {
@@ -173,11 +186,31 @@ def generate_daily_script(config: Dict[str, Any], past_titles: List[str]) -> Dic
         }
     }
 
-    response = requests.post(url, json=payload, timeout=45)
-    response.raise_for_status()
-    result = response.json()
-    raw_text = result["candidates"][0]["content"]["parts"][0]["text"]
-    return json.loads(raw_text)
+    last_error = None
+    for model_name in ranked_models[:6]:
+        url = f"https://generativelanguage.googleapis.com/v1beta/{model_name}:generateContent?key={api_key}"
+        for attempt in range(2):
+            try:
+                print(f"   تجربة النموذج: {model_name} (محاولة {attempt + 1})")
+                response = requests.post(url, json=payload, timeout=60)
+                if response.status_code in (429, 500, 502, 503, 504):
+                    print(f"   [تنبيه] النموذج {model_name} أعاد {response.status_code}، سيتم الانتقال/الإعادة...")
+                    last_error = f"HTTP {response.status_code}"
+                    time.sleep(3)
+                    continue
+                response.raise_for_status()
+                result = response.json()
+                raw_text = result["candidates"][0]["content"]["parts"][0]["text"]
+                parsed = extract_json_object(raw_text)
+                if parsed.get("scenes"):
+                    print(f"   [نجاح] تم توليد السكربت عبر {model_name}")
+                    return parsed
+            except Exception as exc:
+                last_error = exc
+                print(f"   [تنبيه] تعذر استخدام {model_name}: {exc}")
+                time.sleep(2)
+
+    raise RuntimeError(f"فشلت جميع محاولات توليد السكربت من نماذج Gemini المتاحة. آخر خطأ: {last_error}")
 
 
 async def synthesize_voiceover_edge(text: str, output_mp3: Path, voice: str, rate: str) -> None:
@@ -189,8 +222,7 @@ async def synthesize_voiceover_edge(text: str, output_mp3: Path, voice: str, rat
 
 def synthesize_voiceover(text: str, output_mp3: Path, config: Dict[str, Any]) -> float:
     """
-    توليد التعليق الصوتي للمشهد (يدعم Fish Audio API أولاً، ثم ينتقل تلقائياً إلى Edge-TTS المجاني).
-    يرجع مدة الملف الصوتي بالثواني.
+    توليد التعليق الصوتي للمشهد (يدعم Fish Audio API أولاً، ثم ينتقل تلقائياً إلى Edge-TTS المجاني مع إعادة محاولة).
     """
     fish_key = os.environ.get("FISH_AUDIO_API_KEY", "").strip()
     fish_voice_id = os.environ.get("FISH_AUDIO_VOICE_ID", "").strip()
@@ -221,7 +253,19 @@ def synthesize_voiceover(text: str, output_mp3: Path, config: Dict[str, Any]) ->
     if not used_fish:
         edge_voice = voice_cfg.get("edge_tts_voice", "ar-SA-HamedNeural")
         edge_rate = voice_cfg.get("edge_tts_rate", "+8%")
-        asyncio.run(synthesize_voiceover_edge(text, output_mp3, edge_voice, edge_rate))
+        last_tts_err = None
+        for attempt in range(3):
+            try:
+                asyncio.run(synthesize_voiceover_edge(text, output_mp3, edge_voice, edge_rate))
+                if output_mp3.exists() and output_mp3.stat().st_size > 500:
+                    last_tts_err = None
+                    break
+            except Exception as exc:
+                last_tts_err = exc
+                print(f"[إعادة محاولة الصوت] محاولة {attempt + 1} فشلت: {exc}")
+                time.sleep(2)
+        if last_tts_err:
+            raise RuntimeError(f"فشل توليد الصوت بعد 3 محاولات: {last_tts_err}")
 
     audio_info = MP3(str(output_mp3))
     return max(float(audio_info.info.length), 2.5)
@@ -240,12 +284,20 @@ def load_arabic_font(size: int) -> ImageFont.FreeTypeFont:
     candidates = [
         "/usr/share/fonts/truetype/hosny-amiri/Amiri-Bold.ttf",
         "/usr/share/fonts/opentype/hosny-amiri/Amiri-Bold.ttf",
+        "/usr/share/fonts/truetype/hosny-amiri/Amiri-Regular.ttf",
         "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     ]
     for path in candidates:
         if os.path.exists(path):
             return ImageFont.truetype(path, size=size)
+    # بحث احتياطي عبر fc-match للغة العربية
+    try:
+        out = subprocess.check_output(["fc-match", "-f", "%{file}", ":lang=ar:bold"], text=True).strip()
+        if out and os.path.exists(out):
+            return ImageFont.truetype(out, size=size)
+    except Exception:
+        pass
     return ImageFont.load_default()
 
 
@@ -351,6 +403,13 @@ def render_scene_frame(
     img.save(str(output_png), format="PNG", optimize=True)
 
 
+def run_ffmpeg(cmd: List[str]) -> None:
+    """تشغيل FFmpeg مع طباعة الخطأ بوضوح في السجل عند حدوث أي مشكلة."""
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"فشل FFmpeg:\n{proc.stderr[-1000:]}")
+
+
 def render_full_short_video(script_data: Dict[str, Any], config: Dict[str, Any]) -> Path:
     """تحويل المشاهد الأربعة والتعليق الصوتي إلى فيديو MP4 عمودي (1080x1920 @ 30fps)."""
     scenes = script_data.get("scenes", [])
@@ -370,10 +429,6 @@ def render_full_short_video(script_data: Dict[str, Any], config: Dict[str, Any])
         clip_duration = round(duration + 0.35, 2)
         total_frames = max(int(clip_duration * 30), 60)
 
-        if idx == 0:
-            thumb_path = BUILD_DIR / "thumbnail.jpg"
-            Image.open(png_path).convert("RGB").save(str(thumb_path), quality=92)
-
         zoom_filter = (
             f"scale=1200:-1,"
             f"zoompan=z='min(zoom+0.0008,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
@@ -387,11 +442,11 @@ def render_full_short_video(script_data: Dict[str, Any], config: Dict[str, Any])
             "-vf", zoom_filter,
             "-t", str(clip_duration),
             "-c:v", "libx264", "-preset", "medium", "-crf", "20",
-            "-c:a", "aac", "-b:a", "192k",
+            "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
             "-shortest",
             str(seg_mp4)
         ]
-        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        run_ffmpeg(cmd)
         segment_files.append(seg_mp4)
 
     concat_txt = BUILD_DIR / "concat_list.txt"
@@ -404,11 +459,11 @@ def render_full_short_video(script_data: Dict[str, Any], config: Dict[str, Any])
         "-f", "concat", "-safe", "0",
         "-i", str(concat_txt),
         "-c:v", "libx264", "-preset", "fast", "-crf", "19",
-        "-c:a", "aac", "-b:a", "192k",
+        "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
         "-movflags", "+faststart",
         str(final_mp4)
     ]
-    subprocess.run(concat_cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    run_ffmpeg(concat_cmd)
     return final_mp4
 
 
