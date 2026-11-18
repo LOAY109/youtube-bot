@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-استوديو أتمتة قناة أخبار الذكاء الاصطناعي الاحترافي (v2.1)
+استوديو أتمتة قناة أخبار الذكاء الاصطناعي الاحترافي (v2.2)
 - رصد مباشر لأحدث إطلاقات وتحديثات الذكاء الاصطناعي اليومية
 - جلب صور حقيقية من أخبار الإطلاق + توليد صور عبر Nano Banana (Gemini Image)
-- تعليق صوتي عبر ElevenLabs أولاً، مع انتقال تلقائي ذكي إلى ar-SA-HamedNeural في حال نفاد رصيد ElevenLabs
+- تعليق صوتي عبر ElevenLabs أولاً، مع انتقال تلقائي ذكي إلى ar-SA-HamedNeural عبر CLI (بدون أي تعارض مع Playwright)
 - مونتاج موشن جرافيك حقيقي 30fps بدقة 1080x1920 عبر Chromium HTML5/CSS3/SVG (عربي RTL أصلي 100%)
 - رفع تلقائي عبر YouTube Data API v3
 """
 
-import asyncio
 import base64
 import io
 import json
@@ -325,16 +324,10 @@ def generate_breaking_ai_script(config: Dict[str, Any], past_titles: List[str], 
     raise RuntimeError("تعذر توليد السكربت اليومي.")
 
 
-async def synthesize_voiceover_edge(text: str, output_mp3: Path, voice: str, rate: str) -> None:
-    import edge_tts
-    communicate = edge_tts.Communicate(text=text, voice=voice, rate=rate)
-    await communicate.save(str(output_mp3))
-
-
 def synthesize_voiceover_smart(text: str, output_mp3: Path, config: Dict[str, Any]) -> float:
     """
     الأولوية الأولى: ElevenLabs (eleven_multilingual_v2).
-    الانتقال الاحتياطي التلقائي: في حال نفاد رصيد ElevenLabs (quota_exceeded) ينتقل لصوت عربي سعودي طبيعي (ar-SA-HamedNeural) حتى لا يتوقف النشر اليومي.
+    البديل التلقائي: edge-tts CLI (ar-SA-HamedNeural) في عملية مستقلة بدون أي تعارض مع event loop.
     """
     voice_cfg = config.get("voice", {})
     el_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
@@ -360,7 +353,7 @@ def synthesize_voiceover_smart(text: str, output_mp3: Path, config: Dict[str, An
                 output_mp3.write_bytes(resp.content)
                 return max(float(MP3(str(output_mp3)).info.length), 2.5)
             else:
-                print(f"   [تنبيه ElevenLabs] استجابة {resp.status_code} (مثلاً نفاد الرصيد)، سيتم استخدام الصوت السعودي الاحتياطي...")
+                print(f"   [تنبيه ElevenLabs] استجابة {resp.status_code}، سيتم استخدام الصوت السعودي الاحتياطي...")
         except Exception as exc:
             print(f"   [تنبيه ElevenLabs] تعذر الاتصال: {exc}")
 
@@ -368,7 +361,14 @@ def synthesize_voiceover_smart(text: str, output_mp3: Path, config: Dict[str, An
     edge_rate = voice_cfg.get("edge_tts_rate", "+8%")
     for attempt in range(3):
         try:
-            asyncio.run(synthesize_voiceover_edge(text, output_mp3, edge_voice, edge_rate))
+            cmd = [
+                "edge-tts",
+                "--voice", edge_voice,
+                "--rate", edge_rate,
+                "--text", text,
+                "--write-media", str(output_mp3)
+            ]
+            subprocess.run(cmd, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             if output_mp3.exists() and output_mp3.stat().st_size > 500:
                 return max(float(MP3(str(output_mp3)).info.length), 2.5)
         except Exception as exc:
@@ -390,6 +390,7 @@ def render_pro_motion_video(script_data: Dict[str, Any], articles: List[Dict[str
     width = int(config.get("width", 1080))
     height = int(config.get("height", 1920))
 
+    # 1. جلب الصور الحقيقية أولاً
     news_images: List[bytes] = []
     if config.get("visuals", {}).get("use_real_news_images", True):
         for art in articles[:6]:
@@ -399,24 +400,21 @@ def render_pro_motion_video(script_data: Dict[str, Any], articles: List[Dict[str
             if len(news_images) >= 2:
                 break
 
-    segment_files: List[Path] = []
+    # 2. تجهيز الصوت والصور لجميع المشاهد قبل فتح متصفح Playwright
+    prepared_scenes: List[Dict[str, Any]] = []
     topic_short = script_data.get("topic", "نبض AI")[:26]
-
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
-        page.goto(STUDIO_TEMPLATE.resolve().as_uri(), wait_until="networkidle")
-
-        for idx, scene in enumerate(scenes):
-            print(f"   [مشهد {idx + 1}/{len(scenes)}] توليد الصوت وتجهيز الصور والموشن جرافيك...")
-            mp3_path = BUILD_DIR / f"scene_{idx}.mp3"
-            duration = synthesize_voiceover_smart(scene.get("narration", ""), mp3_path, config)
-            clip_duration = round(duration + 0.3, 2)
-            total_frames = max(int(clip_duration * fps), fps * 2)
-
-            img_uri = prepare_scene_image_data_uri(scene, news_images, idx, config)
-
-            scene_payload = {
+    for idx, scene in enumerate(scenes):
+        print(f"   [تجهيز مشهد {idx + 1}/{len(scenes)}] الصوت + الصور...")
+        mp3_path = BUILD_DIR / f"scene_{idx}.mp3"
+        duration = synthesize_voiceover_smart(scene.get("narration", ""), mp3_path, config)
+        clip_duration = round(duration + 0.3, 2)
+        img_uri = prepare_scene_image_data_uri(scene, news_images, idx, config)
+        prepared_scenes.append({
+            "idx": idx,
+            "mp3_path": mp3_path,
+            "clip_duration": clip_duration,
+            "total_frames": max(int(clip_duration * fps), fps * 2),
+            "payload": {
                 "scene_index": idx,
                 "total_scenes": len(scenes),
                 "duration": clip_duration,
@@ -428,23 +426,35 @@ def render_pro_motion_video(script_data: Dict[str, Any], articles: List[Dict[str
                 "narration": scene.get("narration", ""),
                 "image_data_uri": img_uri
             }
-            page.evaluate("window.setupScene", scene_payload)
+        })
+
+    # 3. ريندر الإطارات بدقة 1080x1920 @ 30fps عبر Chromium Playwright
+    segment_files: List[Path] = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
+        page.goto(STUDIO_TEMPLATE.resolve().as_uri(), wait_until="networkidle")
+
+        for item in prepared_scenes:
+            idx = item["idx"]
+            print(f"   [ريندر مشهد {idx + 1}/{len(prepared_scenes)}] تصوير {item['total_frames']} إطار بدقة 1080x1920...")
+            page.evaluate("window.setupScene", item["payload"])
             page.wait_for_timeout(150)
 
             frames_dir = BUILD_DIR / f"frames_{idx}"
             frames_dir.mkdir(parents=True, exist_ok=True)
-            for f_num in range(total_frames):
+            for f_num in range(item["total_frames"]):
                 t = f_num / fps
                 page.evaluate("window.renderAt", t)
-                page.screenshot(path=str(frames_dir / f"f_{f_num:04d}.jpg"), type="jpeg", quality=92)
+                page.screenshot(path=str(frames_dir / f"f_{f_num:04d}.jpg"), type="jpeg", quality=90)
 
             seg_mp4 = BUILD_DIR / f"segment_{idx}.mp4"
             run_ffmpeg([
                 "ffmpeg", "-y",
                 "-framerate", str(fps),
                 "-i", str(frames_dir / "f_%04d.jpg"),
-                "-i", str(mp3_path),
-                "-t", str(clip_duration),
+                "-i", str(item["mp3_path"]),
+                "-t", str(item["clip_duration"]),
                 "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
                 "-shortest",
@@ -546,7 +556,7 @@ def upload_video_to_youtube(video_path: Path, script_data: Dict[str, Any], confi
 
 
 def main() -> None:
-    print("=== بدء تشغيل استوديو الذكاء الاصطناعي الاحترافي v2.1 ===")
+    print("=== بدء تشغيل استوديو الذكاء الاصطناعي الاحترافي v2.2 ===")
     config = load_config()
     past_titles = load_history()
 
