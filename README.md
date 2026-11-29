@@ -1,10 +1,19 @@
-# نظام أتمتة قناة يوتيوب اليومي (GitHub Actions + YouTube Data API v3)
+# سَطر (`@satr.sa0`) — استوديو النشر اليومي المزدوج (Instagram Reels + YouTube Shorts)
 
-نظام سحابي متكامل ومجاني يعمل يومياً بشكل تلقائي بالكامل (100% بدون تدخل بشري) عبر [جدولة مهام GitHub Actions](https://docs.github.com/actions/using-workflows/events-that-trigger-workflows) لتأليف ومونتاج ورفع مقاطع YouTube Shorts عمودية (`1080x1920`) مباشرة إلى قناتك باستخدام [واجهة YouTube Data API v3 الرسمية لرفع الفيديوهات](https://developers.google.com/youtube/data/guides/uploading_a_video).
+منظومة أتمتة كاملة تعمل عبر **GitHub Actions** يوميًا الساعة **6:00 مساءً بتوقيت السعودية** لمدة **30 يومًا**:
+- تصمّم مقطعًا عموديًا (1080x1920 @ 30fps) بهوية تحريرية فخمة (بيج، أسود، أبيض، بني) وبمحرك هوك بصري قوي في أول 3 ثوانٍ (`Frame 0 Instant Impact` + `Counter Explosion` / `Card Fan` / `Redacted Secret`).
+- تولّد تعليقًا صوتيًا بشريًا هادئًا وواقعيًا عبر **ElevenLabs v4** (الأساسي) مع **Fish Audio S2.1 Pro** (البديل المساند) — بدون أي صوت آلي افتراضي.
+- تنشر **نفس المقطع تلقائيًا** على **إنستقرام (`@satr.sa0`)** وعلى **YouTube Shorts**، وتحدّث `history.json` لمنع التكرار.
 
-## مميزات النظام
+## المفاتيح المطلوبة في GitHub Secrets
 
-* **تأليف يومي ذكي غير مكرر**: يولّد فكرة جديدة وعنواناً ووصفاً وهاشتاقات عبر Gemini API مع حفظ سجل المقاطع المنشورة في `history.json` لمنع تكرار أي فكرة.
-* **تعليق صوتي عربي طبيعي**: يدعم الربط مع حسابك في Fish Audio (`s2.1-pro-free`) مع انتقال تلقائي ذكي إلى محرك الصوت المجاني `ar-SA-HamedNeural` لضمان عدم توقف البوت أبداً.
-* **مونتاج برمجي عمودي (1080x1920)**: يصمم بطاقات بصرية مع دعم كامل للغة العربية (من اليمين لليسار RTL)، وشريط تقدم، وحركة كاميرا (Ken Burns Zoom) عبر FFmpeg.
-* **رفع تلقائي مباشر**: يستخدم نقطة النهاية الرسمية [Videos: insert في YouTube Data API v3](https://developers.google.com/youtube/data/reference/rest/v3/videos/insert) مع تجديد تلقائي لرمز الدخول عبر [نظام توثيق OAuth 2.0 الرسمي](https://developers.google.com/youtube/data/guides/authentication).
+مفاتيح يوتيوب وGemini وElevenLabs محفوظة مسبقًا في هذا المستودع. أضف فقط ما ينقصك من:
+
+| المفتاح (Secret) | الغرض |
+| --- | --- |
+| `COMPOSIO_API_KEY` | **(مطلوب لإنستقرام)** النشر التلقائي على `@satr.sa0` عبر اتصالك النشط في **Mcp for all** |
+| `FISH_AUDIO_API_KEY` | *(اختياري — مساند)* تفعيل Fish Audio S2.1 Pro كبديل تلقائي عند نفاد رصيد ElevenLabs |
+
+## تجربة الحلقة الأولى فورًا
+
+من تبويب **Actions** ← اختر **Satr Daily Dual Publisher** ← اضغط **Run workflow**.

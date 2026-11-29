@@ -1,432 +1,433 @@
-#!/usr/bin/env python3
-# -*- coding: utf-8 -*-
-"""
-استوديو الموشن جرافيك التحريري الفاخر لأخبار الذكاء الاصطناعي (v4.1 — Claude Motion Style + Strict ElevenLabs)
-- بدون شريط علوي، بدون صندوق سكريبت سفلي، بدون مربعات صور ثابتة أو فارغة
-- 4 مشاهد موشن جرافيك حقيقية بالكامل (شعار الشركة المتجهي SVG + أرقام ورسوم بيانية متحركة + بطاقات Bento + خاتمة داكنة فاخرة)
-- ألوان رسمية صارمة: بيج، أسود، أبيض، بني وتدرجاتها فقط
-- صوت حصري 100% من ElevenLabs بدون أي محرك بديل
-"""
-
+import argparse
 import json
 import os
 import re
-import shutil
 import subprocess
+import sys
 import time
-import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, List, Any
 
-from mutagen.mp3 import MP3
-from playwright.sync_api import sync_playwright
 import requests
-
+from google import genai
 from google.oauth2.credentials import Credentials
-from google.auth.transport.requests import Request
 from googleapiclient.discovery import build
-from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parent
+CONFIG = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+TOPICS = json.loads((ROOT / "topics_30_days.json").read_text(encoding="utf-8"))
+HISTORY_PATH = ROOT / "history.json"
+OUT_DIR = ROOT / "output"
+OUT_DIR.mkdir(exist_ok=True)
 
 
-ROOT_DIR = Path(__file__).resolve().parent
-BUILD_DIR = ROOT_DIR / "build_output"
-STUDIO_TEMPLATE = ROOT_DIR / "studio" / "template.html"
-HISTORY_FILE = ROOT_DIR / "history.json"
-CONFIG_FILE = ROOT_DIR / "config.json"
-
-BUILD_DIR.mkdir(parents=True, exist_ok=True)
+def load_history() -> dict:
+    if HISTORY_PATH.exists():
+        return json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
+    return {"published_days": [], "episodes": []}
 
 
-def load_json_file(path: Path, default: Dict[str, Any]) -> Dict[str, Any]:
-    if path.exists():
-        try:
-            return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            pass
-    return default
+def save_history(data: dict) -> None:
+    HISTORY_PATH.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def load_config() -> Dict[str, Any]:
-    return load_json_file(CONFIG_FILE, {
-        "privacy_status": "public",
-        "category_id": "28",
-        "made_for_kids": False,
-        "fps": 30,
-        "width": 1080,
-        "height": 1920,
-        "voice": {
-            "elevenlabs_voice_id": "pNInz6obpgDQGcFmaJgB",
-            "elevenlabs_model_id": "eleven_multilingual_v2"
+def humanize_arabic_text(text: str) -> str:
+    """Strip invisible chars, em-dashes, and AI clichés per ig-human rules."""
+    for ch in ["\u200b", "\u200c", "\u200d", "\ufeff", "\u00ad", "\u2060"]:
+        text = text.replace(ch, "")
+    text = text.replace("—", "، ").replace("–", " - ")
+    slop = ["في عالم اليوم", "في هذا الفيديو سنتعرف", "لا تنسَ الاشتراك وتفعيل الجرس", "توقف عن التمرير"]
+    for phrase in slop:
+        text = text.replace(phrase, "")
+    return re.sub(r"\s{2,}", " ", text).strip()
+
+
+def pick_next_topic(day_override: int | None = None) -> dict | None:
+    history = load_history()
+    done = set(history.get("published_days", []))
+    if day_override:
+        for item in TOPICS:
+            if item["day"] == day_override:
+                return item
+        raise ValueError(f"Day {day_override} not found in topics_30_days.json")
+    for item in TOPICS:
+        if item["day"] not in done:
+            return item
+    return None
+
+
+def generate_episode_script(topic: dict) -> dict:
+    """Use Gemini API to craft a tight 32-38s Gulf/Saudi editorial script + visual beats + IG/YT metadata."""
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
+    fallback = {
+        "voiceover": (
+            f"{topic['spoken_hook']} "
+            f"السبب بسيط: {topic['topic']}. "
+            f"بدل ما تضيع وقتك في الطريقة التقليدية، ركّز على الخطوة العملية الواضحة اللي تعطيك نتيجة فورية وتوفر ساعات كل أسبوع. "
+            f"{topic['cta']}"
+        ),
+        "scenes": [
+            {"kicker": "المشكلة", "headline": topic["on_screen_hook"], "detail": topic["topic"]},
+            {"kicker": "القاعدة العملية", "headline": topic["stat"], "detail": "اختصر الخطوات وركّز على النتيجة القابلة للقياس."},
+            {"kicker": "التطبيق الفوري", "headline": "ابدأ اليوم", "detail": topic["cta"]},
+        ],
+        "hook_cards": [topic["stat"], "فكرة واحدة مركّزة", "نتيجة في 35 ثانية"],
+        "formula_ar": "سَطر اليوم",
+        "yt_title": f"{topic['on_screen_hook']} #Shorts",
+        "caption": f"{topic['spoken_hook']}\n\n{topic['topic']}.\n\n{topic['cta']}\n\n#ذكاء_اصطناعي #تقنية #سَطر #ريادة #انتاجية",
+        "tags": ["ذكاء اصطناعي", "تقنية", "سَطر", "ريلز", "شورتس"],
+    }
+    if not api_key:
+        print("GEMINI_API_KEY not set; using structured editorial script.")
+        return fallback
+
+    prompt = f"""أنت كاتب سكريبتات تحريري سعودي/خليجي لحساب «سَطر» (@satr.sa0) بأسلوب هادئ وذكي يشبه أسلوب «ثمانية».
+المطلوب إنتاج حلقة ريلز/شورتس مدتها 32-38 ثانية فقط (حوالي 65 إلى 80 كلمة منطوقة).
+الفكرة: {topic['topic']}
+الهوك المنطوق الإلزامي في أول جملة: {topic['spoken_hook']}
+العنوان البصري القصير: {topic['on_screen_hook']}
+الرقم/الإحصائية: {topic['stat']}
+الدعوة في النهاية: {topic['cta']}
+
+القواعد الصارمة:
+1. ابدأ بالهوك المنطوق فورًا بدون أي سلام أو مقدمة.
+2. لغة عربية بيضاء/سعودية راقية، جمل قصيرة، إيقاع بشري طبيعي.
+3. لا تستخدم علامة الشرطة الطويلة (—) أو عبارات ذكاء اصطناعي مبتذلة.
+4. الكابشن يبدأ بسطر قوي تحت 120 حرفًا، وبحد أقصى 5 هاشتاقات فقط.
+5. أرجع JSON صالح فقط بالمفاتيح:
+   voiceover (string),
+   formula_ar (string, 2-3 words),
+   hook_cards (array of 3 short strings, <=4 words each),
+   scenes (array of 3-4 objects with kicker, headline <=6 words, detail <=14 words),
+   yt_title (string <=65 chars ending with #Shorts),
+   caption (string),
+   tags (array of 5 strings).
+"""
+    try:
+        client = genai.Client(api_key=api_key)
+        resp = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=prompt,
+            config={"response_mime_type": "application/json"},
+        )
+        data = json.loads(resp.text)
+        data["voiceover"] = humanize_arabic_text(data["voiceover"])
+        data["caption"] = humanize_arabic_text(data["caption"])
+        return data
+    except Exception as exc:
+        print(f"Gemini script generation failed ({exc}); using structured fallback.")
+        return fallback
+
+
+def synthesize_voiceover(text: str, out_mp3: Path) -> str:
+    """
+    Generate calm, realistic human Arabic voiceover:
+    1) ElevenLabs Eleven v4 (fallback to eleven_multilingual_v2 if tier limits v4)
+    2) Fish Audio S2.1 Pro (s2.1-pro-free / drama-3)
+    Strictly NO robotic default TTS fallback.
+    """
+    el_key = os.getenv("ELEVENLABS_API_KEY", "").strip()
+    el_cfg = CONFIG["voice"]["elevenlabs"]
+    voice_id = os.getenv("ELEVENLABS_VOICE_ID", "").strip() or el_cfg["voice_id"]
+
+    if el_key:
+        for model_id in [el_cfg["model_id"], el_cfg["fallback_model_id"]]:
+            url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
+            headers = {
+                "xi-api-key": el_key,
+                "Content-Type": "application/json",
+                "Accept": "audio/mpeg",
+            }
+            payload = {
+                "text": text,
+                "model_id": model_id,
+                "voice_settings": {
+                    "stability": el_cfg["stability"],
+                    "similarity_boost": el_cfg["similarity_boost"],
+                    "style": el_cfg["style"],
+                    "use_speaker_boost": True,
+                },
+            }
+            r = requests.post(url, headers=headers, json=payload, timeout=90)
+            if r.status_code == 200 and len(r.content) > 2000:
+                out_mp3.write_bytes(r.content)
+                print(f"Voiceover generated via ElevenLabs ({model_id}).")
+                return f"elevenlabs:{model_id}"
+            print(f"ElevenLabs {model_id} returned HTTP {r.status_code}: {r.text[:220]}")
+
+    fish_key = os.getenv("FISH_AUDIO_API_KEY", "").strip()
+    fish_cfg = CONFIG["voice"]["fish_audio"]
+    if fish_key:
+        fish_model = os.getenv("FISH_AUDIO_MODEL", "").strip() or fish_cfg["model"]
+        fish_ref = os.getenv("FISH_AUDIO_VOICE_ID", "").strip() or fish_cfg.get("reference_id", "")
+        headers = {
+            "Authorization": f"Bearer {fish_key}",
+            "Content-Type": "application/json",
+            "model": fish_model,
         }
-    })
+        payload = {"text": text, "format": fish_cfg["format"], "latency": fish_cfg["latency"]}
+        if fish_ref:
+            payload["reference_id"] = fish_ref
+        r = requests.post("https://api.fish.audio/v1/tts", headers=headers, json=payload, timeout=90)
+        if r.status_code == 200 and len(r.content) > 2000:
+            out_mp3.write_bytes(r.content)
+            print(f"Voiceover generated via Fish Audio ({fish_model}).")
+            return f"fish_audio:{fish_model}"
+        print(f"Fish Audio {fish_model} returned HTTP {r.status_code}: {r.text[:220]}")
+
+    raise RuntimeError(
+        "Voiceover synthesis failed: provide ELEVENLABS_API_KEY or FISH_AUDIO_API_KEY in GitHub Secrets. "
+        "Robotic fallback TTS is intentionally disabled."
+    )
 
 
-def load_history() -> List[str]:
-    data = load_json_file(HISTORY_FILE, {"videos": []})
-    return [item.get("title", "") for item in data.get("videos", [])]
-
-
-def save_to_history(video_id: str, script_data: Dict[str, Any]) -> None:
-    data = load_json_file(HISTORY_FILE, {"videos": []})
-    data["videos"].append({
-        "video_id": video_id,
-        "title": script_data.get("title", ""),
-        "brand": script_data.get("brand", ""),
-        "news_source": script_data.get("news_source", ""),
-        "voice_engine": "ElevenLabs",
-        "published_at": datetime.now(timezone.utc).isoformat(),
-        "youtube_url": f"https://www.youtube.com/shorts/{video_id}"
-    })
-    HISTORY_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-
-
-def fetch_breaking_ai_news() -> List[Dict[str, str]]:
-    feeds = [
-        "https://news.google.com/rss/search?q=(Anthropic+OR+Claude+OR+OpenAI+OR+Gemini+OR+DeepSeek+OR+Meta+AI+OR+Nvidia)+new+model+OR+launch+when:2d&hl=en-US&gl=US&ceid=US:en",
-        "https://techcrunch.com/category/artificial-intelligence/feed/",
-        "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
+def get_audio_duration(mp3_path: Path) -> float:
+    cmd = [
+        "ffprobe", "-v", "error", "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1", str(mp3_path),
     ]
-    articles: List[Dict[str, str]] = []
-    headers = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"}
-
-    for url in feeds:
-        try:
-            resp = requests.get(url, timeout=12, headers=headers)
-            if resp.status_code != 200:
-                continue
-            root = ET.fromstring(resp.text)
-            for item in root.findall(".//item")[:6]:
-                title = (item.findtext("title") or "").strip()
-                link = (item.findtext("link") or "").strip()
-                if title:
-                    articles.append({"title": title, "link": link})
-        except Exception:
-            continue
-    return articles[:14]
+    out = subprocess.check_output(cmd, text=True).strip()
+    return float(out)
 
 
-def extract_json_object(raw_text: str) -> Dict[str, Any]:
-    cleaned = raw_text.strip()
-    cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
-    cleaned = re.sub(r"\s*```$", "", cleaned)
-    match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
-    if match:
-        cleaned = match.group(0)
-    return json.loads(cleaned)
+def render_video(topic: dict, episode: dict, audio_mp3: Path, out_mp4: Path) -> None:
+    w = CONFIG["video"]["width"]
+    h = CONFIG["video"]["height"]
+    fps = CONFIG["video"]["fps"]
+    duration = max(get_audio_duration(audio_mp3) + 0.8, 12.0)
+    total_frames = int(duration * fps)
 
-
-def generate_motion_script(past_titles: List[str], articles: List[Dict[str, str]]) -> Dict[str, Any]:
-    avoid_list = "، ".join(past_titles[-25:]) if past_titles else "لا توجد مقاطع سابقة"
-    news_lines = "\n".join([f"- {a['title']}" for a in articles]) if articles else "- أحدث إطلاقات نماذج الذكاء الاصطناعي اليوم"
-
-    prompt = f"""أنت مخرج موشن جرافيك ومحلل ذكاء اصطناعي محترف (بأسلوب مقاطع Claude / Anthropic التحريرية الفاخرة) تصنع YouTube Shorts باللهجة السعودية البيضاء الراقية.
-اختر أقوى وأحدث خبر تقني/إطلاق نموذج ذكاء اصطناعي من القائمة التالية (غير مكرر):
-{news_lines}
-
-المقاطع السابقة الممنوع تكرارها: [{avoid_list}]
-
-أرجع JSON نقي فقط وفق الهيكل التالي بالضبط (لاحظ أن كل مشهد له نوع تصميم موشن جرافيك مختلف بالكامل: hero_brand ثم data_metric ثم bento_stack ثم kinetic_finale):
-{{
-  "brand": "اسم الشركة بالإنجليزية من بين: claude أو openai أو google أو microsoft أو meta أو ai",
-  "news_source": "الخبر الذي استند إليه المقطع",
-  "title": "عنوان يوتيوب شورتس ذكي وجذاب لا يتجاوز 62 حرفاً وينتهي بـ #shorts",
-  "description": "وصف تحليلي غني بالكلمات المفتاحية مع #shorts #ذكاء_اصطناعي #تقنية",
-  "tags": ["ذكاء اصطناعي", "تقنية", "شورتس", "AI", "تحليل"],
-  "scenes": [
-    {{
-      "scene_type": "hero_brand",
-      "badge": "تحديث الذكاء الاصطناعي",
-      "headline": "عنوان خطاف قوي (3-4 كلمات)",
-      "subtext": "جملة سريعة تلخص جوهر الإطلاق",
-      "narration": "التعليق الصوتي الافتتاحي باللهجة السعودية البيضاء الراقية (14-18 كلمة)"
-    }},
-    {{
-      "scene_type": "data_metric",
-      "badge": "الأرقام تتحدث",
-      "headline": "قفزة في الأداء",
-      "metric_value": "رقم أو نسبة بارزة مثل 3x أو 94% أو $10B",
-      "metric_label": "توضيح مختصر للرقم في سطر واحد",
-      "chart_bars": [
-        {{"label": "النموذج الجديد", "value": 92, "display": "92%"}},
-        {{"label": "الجيل السابق", "value": 64, "display": "64%"}},
-        {{"label": "متوسط السوق", "value": 48, "display": "48%"}}
-      ],
-      "narration": "التعليق الصوتي للمشهد الثاني يشرح الرقم والفارق الحقيقي (16-20 كلمة)"
-    }},
-    {{
-      "scene_type": "bento_stack",
-      "badge": "أبرز 3 تحولات",
-      "headline": "وش اللي تغيّر فعلياً؟",
-      "bento_items": [
-        {{"title": "ميزة أولى (3 كلمات)", "desc": "شرح مختصر جداً في 5 كلمات"}},
-        {{"title": "ميزة ثانية (3 كلمات)", "desc": "شرح مختصر جداً في 5 كلمات"}},
-        {{"title": "ميزة ثالثة (3 كلمات)", "desc": "شرح مختصر جداً في 5 كلمات"}}
-      ],
-      "narration": "التعليق الصوتي للمشهد الثالث يستعرض أبرز التحولات بسلاسة (16-22 كلمة)"
-    }},
-    {{
-      "scene_type": "kinetic_finale",
-      "headline": "سؤال أو خلاصة ذكية (3-4 كلمات)",
-      "highlight_phrase": "عبارة ختامية قصيرة (3 كلمات)",
-      "subtext": "شاركنا رأيك في التعليقات",
-      "narration": "خاتمة رصينة وسريعة تدعو المشاهد للنقاش والاشتراك (12-16 كلمة)"
-    }}
-  ]
-}}"""
-
-    api_key = os.environ.get("GEMINI_API_KEY", "").strip()
-    if api_key:
-        try:
-            list_resp = requests.get(f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}", timeout=20)
-            if list_resp.status_code == 200:
-                models = [
-                    m["name"] for m in list_resp.json().get("models", [])
-                    if "generateContent" in m.get("supportedGenerationMethods", [])
-                    and "gemini" in m.get("name", "").lower()
-                    and not any(b in m.get("name", "").lower() for b in ("image", "tts", "embedding", "vision", "robotics"))
-                ]
-                payload = {
-                    "contents": [{"parts": [{"text": prompt}]}],
-                    "generationConfig": {"temperature": 0.75, "responseMimeType": "application/json"}
-                }
-                for model_name in models[:8]:
-                    try:
-                        resp = requests.post(
-                            f"https://generativelanguage.googleapis.com/v1beta/{model_name}:generateContent?key={api_key}",
-                            json=payload,
-                            timeout=30
-                        )
-                        if resp.status_code == 200:
-                            raw = resp.json()["candidates"][0]["content"]["parts"][0]["text"]
-                            parsed = extract_json_object(raw)
-                            if parsed.get("scenes"):
-                                print(f"   [Gemini] تم توليد سكربت الموشن جرافيك عبر {model_name}")
-                                return parsed
-                    except Exception:
-                        continue
-        except Exception:
-            pass
-
-    for attempt in range(3):
-        try:
-            resp = requests.post(
-                "https://text.pollinations.ai/",
-                json={"messages": [{"role": "user", "content": prompt}], "model": "openai", "jsonMode": True},
-                timeout=45
-            )
-            if resp.status_code == 200 and resp.text:
-                parsed = extract_json_object(resp.text)
-                if parsed.get("scenes"):
-                    return parsed
-        except Exception:
-            time.sleep(2)
-
-    raise RuntimeError("تعذر توليد السكربت اليومي.")
-
-
-def synthesize_voiceover(text: str, output_mp3: Path, config: Dict[str, Any]) -> float:
-    """توليد الصوت حصرياً 100% من ElevenLabs فقط بدون أي صوت بديل."""
-    voice_cfg = config.get("voice", {})
-    el_key = os.environ.get("ELEVENLABS_API_KEY", "").strip()
-    if not el_key:
-        raise RuntimeError("المفتاح ELEVENLABS_API_KEY غير موجود في GitHub Secrets.")
-    if not el_key.startswith("sk_"):
-        raise RuntimeError("المفتاح ELEVENLABS_API_KEY غير صحيح — يجب أن يبدأ بـ sk_.")
-
-    voice_id = os.environ.get("ELEVENLABS_VOICE_ID", "").strip() or voice_cfg.get("elevenlabs_voice_id", "pNInz6obpgDQGcFmaJgB")
-    model_id = voice_cfg.get("elevenlabs_model_id", "eleven_multilingual_v2")
-    key_hint = f"...{el_key[-4:]}"
-
-    url = f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}"
-    headers = {"xi-api-key": el_key, "Content-Type": "application/json", "Accept": "audio/mpeg"}
-    body = {
-        "text": text,
-        "model_id": model_id,
-        "voice_settings": {"stability": 0.5, "similarity_boost": 0.78, "style": 0.25, "use_speaker_boost": True}
+    render_data = {
+        "day": topic["day"],
+        "formula_ar": episode.get("formula_ar", "سَطر اليوم"),
+        "archetype": topic["archetype"],
+        "stat": topic["stat"],
+        "on_screen_hook": topic["on_screen_hook"],
+        "topic": topic["topic"],
+        "cta": topic["cta"],
+        "hook_cards": episode.get("hook_cards", []),
+        "scenes": episode.get("scenes", []),
     }
 
-    last_err = ""
-    for attempt in range(3):
-        resp = requests.post(url, headers=headers, json=body, timeout=45)
-        if resp.status_code == 200 and len(resp.content) > 1500:
-            output_mp3.write_bytes(resp.content)
-            print(f"   [ElevenLabs ✅] تم توليد الصوت بنجاح بالمفتاح {key_hint}")
-            return max(float(MP3(str(output_mp3)).info.length), 2.5)
-        last_err = f"HTTP {resp.status_code} ({key_hint}): {resp.text[:250]}"
-        if resp.status_code in (400, 401, 402, 403):
-            raise RuntimeError(f"فشل ElevenLabs الحصري — {last_err}")
-        time.sleep(2 * (attempt + 1))
+    frames_dir = OUT_DIR / f"frames_day_{topic['day']:02d}"
+    frames_dir.mkdir(exist_ok=True)
+    template_uri = (ROOT / "studio" / "template.html").resolve().as_uri()
 
-    raise RuntimeError(f"فشل ElevenLabs بعد 3 محاولات — {last_err}")
-
-
-def run_ffmpeg(cmd: List[str]) -> None:
-    if not shutil.which("ffmpeg"):
-        raise RuntimeError("برنامج ffmpeg غير مثبت.")
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    if proc.returncode != 0:
-        raise RuntimeError(f"فشل FFmpeg:\n{proc.stderr[-1200:]}")
-
-
-def render_claude_style_video(script_data: Dict[str, Any], config: Dict[str, Any]) -> Path:
-    scenes = script_data.get("scenes", [])
-    fps = int(config.get("fps", 30))
-    width = int(config.get("width", 1080))
-    height = int(config.get("height", 1920))
-    brand = script_data.get("brand", "ai")
-
-    prepared = []
-    for idx, scene in enumerate(scenes):
-        print(f"   [تجهيز مشهد {idx + 1}/{len(scenes)}] ({scene.get('scene_type')}) توليد صوت ElevenLabs...")
-        mp3_path = BUILD_DIR / f"scene_{idx}.mp3"
-        duration = synthesize_voiceover(scene.get("narration", ""), mp3_path, config)
-        clip_duration = round(duration + 0.35, 2)
-        payload = dict(scene)
-        payload["brand"] = brand
-        payload["duration"] = clip_duration
-        prepared.append({
-            "idx": idx,
-            "mp3_path": mp3_path,
-            "clip_duration": clip_duration,
-            "total_frames": max(int(clip_duration * fps), fps * 2),
-            "payload": payload
-        })
-
-    segment_files: List[Path] = []
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        page = browser.new_page(viewport={"width": width, "height": height}, device_scale_factor=1)
-        page.goto(STUDIO_TEMPLATE.resolve().as_uri(), wait_until="networkidle")
+        browser = p.chromium.launch()
+        page = browser.new_page(viewport={"width": w, "height": h}, device_scale_factor=1)
+        page.goto(template_uri, wait_until="networkidle")
         page.evaluate("() => document.fonts.ready")
-
-        for item in prepared:
-            idx = item["idx"]
-            print(f"   [ريندر موشن جرافيك {idx + 1}/{len(prepared)}] تصوير {item['total_frames']} إطار...")
-            page.evaluate("window.setupScene", item["payload"])
-            page.wait_for_timeout(120)
-
-            frames_dir = BUILD_DIR / f"frames_{idx}"
-            frames_dir.mkdir(parents=True, exist_ok=True)
-            for f_num in range(item["total_frames"]):
-                page.evaluate("window.renderAt", f_num / fps)
-                page.screenshot(path=str(frames_dir / f"f_{f_num:04d}.jpg"), type="jpeg", quality=92)
-
-            seg_mp4 = BUILD_DIR / f"segment_{idx}.mp4"
-            run_ffmpeg([
-                "ffmpeg", "-y",
-                "-framerate", str(fps),
-                "-i", str(frames_dir / "f_%04d.jpg"),
-                "-i", str(item["mp3_path"]),
-                "-t", str(item["clip_duration"]),
-                "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
-                "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
-                "-shortest",
-                str(seg_mp4)
-            ])
-            segment_files.append(seg_mp4)
-
+        for f_idx in range(total_frames):
+            t = f_idx / fps
+            page.evaluate("([t, dur, data]) => window.renderAt(t, dur, data)", [t, duration, render_data])
+            page.screenshot(path=str(frames_dir / f"frame_{f_idx:05d}.png"), type="png")
         browser.close()
 
-    concat_txt = BUILD_DIR / "concat_list.txt"
-    concat_txt.write_text("\n".join([f"file '{seg.resolve()}'" for seg in segment_files]), encoding="utf-8")
-
-    final_mp4 = BUILD_DIR / "final_claude_motion_short.mp4"
-    run_ffmpeg([
+    cmd = [
         "ffmpeg", "-y",
-        "-f", "concat", "-safe", "0",
-        "-i", str(concat_txt),
-        "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p",
+        "-framerate", str(fps),
+        "-i", str(frames_dir / "frame_%05d.png"),
+        "-i", str(audio_mp3),
+        "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
+        "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "medium", "-crf", "18",
         "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
         "-movflags", "+faststart",
-        str(final_mp4)
-    ])
-    return final_mp4
+        "-shortest",
+        str(out_mp4),
+    ]
+    subprocess.run(cmd, check=True)
+    print(f"Rendered final MP4: {out_mp4} ({duration:.1f}s @ {fps}fps)")
 
 
-def get_authenticated_youtube_service():
-    client_id = os.environ.get("YOUTUBE_CLIENT_ID", "").strip()
-    client_secret = os.environ.get("YOUTUBE_CLIENT_SECRET", "").strip()
-    refresh_token = os.environ.get("YOUTUBE_REFRESH_TOKEN", "").strip()
-    if not (client_id and client_secret and refresh_token):
-        raise RuntimeError("مفاتيح يوتيوب غير مكتملة في GitHub Secrets.")
+def upload_to_youtube(mp4_path: Path, episode: dict) -> str | None:
+    cid = os.getenv("YOUTUBE_CLIENT_ID", "").strip()
+    csec = os.getenv("YOUTUBE_CLIENT_SECRET", "").strip()
+    rtok = os.getenv("YOUTUBE_REFRESH_TOKEN", "").strip()
+    if not (cid and csec and rtok):
+        print("YouTube secrets missing; skipping YouTube Shorts upload.")
+        return None
+
     creds = Credentials(
         token=None,
-        refresh_token=refresh_token,
+        refresh_token=rtok,
         token_uri="https://oauth2.googleapis.com/token",
-        client_id=client_id,
-        client_secret=client_secret,
-        scopes=["https://www.googleapis.com/auth/youtube.upload"]
+        client_id=cid,
+        client_secret=csec,
+        scopes=["https://www.googleapis.com/auth/youtube.upload"],
     )
-    creds.refresh(Request())
-    return build("youtube", "v3", credentials=creds)
-
-
-def upload_video_to_youtube(video_path: Path, script_data: Dict[str, Any], config: Dict[str, Any]) -> str:
-    youtube = get_authenticated_youtube_service()
-    title = script_data.get("title", "أحدث تطورات الذكاء الاصطناعي #shorts")[:95]
-    if "#shorts" not in title.lower():
-        title = f"{title} #shorts"
-
+    youtube = build("youtube", "v3", credentials=creds)
     body = {
         "snippet": {
-            "title": title,
-            "description": script_data.get("description", "") + "\n\n#shorts #ذكاء_اصطناعي #تقنية",
-            "tags": script_data.get("tags", ["shorts", "ذكاء اصطناعي", "تقنية"]),
-            "categoryId": str(config.get("category_id", "28")),
-            "defaultLanguage": "ar",
-            "defaultAudioLanguage": "ar"
+            "title": episode["yt_title"][:100],
+            "description": episode["caption"],
+            "tags": episode.get("tags", ["ذكاء اصطناعي", "سَطر"]),
+            "categoryId": CONFIG["youtube"]["category_id"],
+            "defaultLanguage": CONFIG["youtube"]["default_language"],
         },
         "status": {
-            "privacyStatus": config.get("privacy_status", "public"),
-            "selfDeclaredMadeForKids": bool(config.get("made_for_kids", False))
-        }
+            "privacyStatus": CONFIG["youtube"]["privacy_status"],
+            "selfDeclaredMadeForKids": CONFIG["youtube"]["made_for_kids"],
+        },
     }
-    media = MediaFileUpload(str(video_path), mimetype="video/mp4", chunksize=4 * 1024 * 1024, resumable=True)
-    request = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
-
-    response = None
-    retry = 0
-    while response is None:
-        try:
-            status, response = request.next_chunk()
-            if status:
-                print(f"[رفع يوتيوب] جاري الرفع... {int(status.progress() * 100)}%")
-        except HttpError as err:
-            if err.resp.status in [500, 502, 503, 504] and retry < 5:
-                retry += 1
-                time.sleep(2 ** retry)
-            else:
-                raise
-
-    video_id = response["id"]
-    print(f"[نجاح] تم نشر مقطع الموشن جرافيك بصوت ElevenLabs! الرابط: https://www.youtube.com/shorts/{video_id}")
-    return video_id
+    media = MediaFileUpload(str(mp4_path), mimetype="video/mp4", resumable=True)
+    req = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
+    resp = req.execute()
+    vid = resp.get("id")
+    print(f"Published YouTube Short: https://youtube.com/shorts/{vid}")
+    return f"https://youtube.com/shorts/{vid}"
 
 
-def main() -> None:
-    print("=== بدء تشغيل استوديو الموشن جرافيك v4.1 (Claude Style + ElevenLabs Only) ===")
-    config = load_config()
-    past_titles = load_history()
+def upload_to_instagram(video_url: str, caption: str) -> str | None:
+    ig_user_id = os.getenv("IG_USER_ID", "").strip() or CONFIG["brand"]["ig_user_id"]
+    ig_token = os.getenv("IG_ACCESS_TOKEN", "").strip()
+    composio_key = os.getenv("COMPOSIO_API_KEY", "").strip()
+    api_ver = CONFIG["instagram"]["graph_api_version"]
 
-    print("1. رصد أحدث إطلاقات الذكاء الاصطناعي اليوم...")
-    articles = fetch_breaking_ai_news()
-    print(f"   تم رصد {len(articles)} خبر/إطلاق حديث.")
+    if not video_url:
+        print("No public video_url provided; skipping Instagram Reels publish.")
+        return None
 
-    print("2. تأليف سيناريو الموشن جرافيك المتنوع...")
-    script_data = generate_motion_script(past_titles, articles)
-    print(f"   العنوان: {script_data.get('title')} | الشركة: {script_data.get('brand')}")
+    if ig_token:
+        create_url = f"https://graph.instagram.com/{api_ver}/{ig_user_id}/media"
+        r = requests.post(
+            create_url,
+            data={
+                "media_type": "REELS",
+                "video_url": video_url,
+                "caption": caption,
+                "share_to_feed": "true",
+                "access_token": ig_token,
+            },
+            timeout=60,
+        )
+        r.raise_for_status()
+        creation_id = r.json()["id"]
+        print(f"Instagram container created: {creation_id}. Polling status...")
 
-    print("3. ريندر الموشن جرافيك الكامل بصوت ElevenLabs حصرياً...")
-    final_video = render_claude_style_video(script_data, config)
+        for _ in range(30):
+            st = requests.get(
+                f"https://graph.instagram.com/{api_ver}/{creation_id}",
+                params={"fields": "status_code", "access_token": ig_token},
+                timeout=30,
+            ).json()
+            code = st.get("status_code")
+            if code == "FINISHED":
+                break
+            if code == "ERROR":
+                raise RuntimeError(f"Instagram container processing error: {st}")
+            time.sleep(5)
 
-    print("4. الرفع المباشر إلى يوتيوب...")
-    video_id = upload_video_to_youtube(final_video, script_data, config)
+        pub = requests.post(
+            f"https://graph.instagram.com/{api_ver}/{ig_user_id}/media_publish",
+            data={"creation_id": creation_id, "access_token": ig_token},
+            timeout=60,
+        )
+        pub.raise_for_status()
+        media_id = pub.json().get("id")
+        print(f"Published Instagram Reel (@satr.sa0): media_id={media_id}")
+        return media_id
 
-    print("5. حفظ المقطع في history.json...")
-    save_to_history(video_id, script_data)
-    print("=== تمت المهمة بنجاح 100% ===")
+    if composio_key:
+        headers = {"x-api-key": composio_key, "Content-Type": "application/json"}
+        entity_id = os.getenv("COMPOSIO_USER_ID", "default")
+        c_resp = requests.post(
+            "https://backend.composio.dev/api/v3/tools/execute/INSTAGRAM_POST_IG_USER_MEDIA",
+            headers=headers,
+            json={
+                "user_id": entity_id,
+                "arguments": {
+                    "ig_user_id": ig_user_id,
+                    "media_type": "REELS",
+                    "video_url": video_url,
+                    "caption": caption,
+                    "share_to_feed": True,
+                },
+            },
+            timeout=90,
+        )
+        c_resp.raise_for_status()
+        c_data = c_resp.json().get("data", {})
+        creation_id = c_data.get("id") or c_data.get("data", {}).get("id")
+        if not creation_id:
+            raise RuntimeError(f"Composio IG container failed: {c_resp.text[:300]}")
+
+        p_resp = requests.post(
+            "https://backend.composio.dev/api/v3/tools/execute/INSTAGRAM_POST_IG_USER_MEDIA_PUBLISH",
+            headers=headers,
+            json={
+                "user_id": entity_id,
+                "arguments": {
+                    "ig_user_id": ig_user_id,
+                    "creation_id": str(creation_id),
+                    "max_wait_seconds": 180,
+                },
+            },
+            timeout=240,
+        )
+        p_resp.raise_for_status()
+        p_data = p_resp.json().get("data", {})
+        media_id = p_data.get("id") or p_data.get("data", {}).get("id")
+        print(f"Published Instagram Reel via Composio (@satr.sa0): media_id={media_id}")
+        return str(media_id)
+
+    print("Neither IG_ACCESS_TOKEN nor COMPOSIO_API_KEY set; skipping Instagram Reels publish.")
+    return None
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--stage", choices=["render", "publish", "all"], default="all")
+    ap.add_argument("--day", type=int, default=None)
+    ap.add_argument("--video-url", type=str, default="")
+    args = ap.parse_args()
+
+    topic = pick_next_topic(args.day)
+    if not topic:
+        print("All 30 days of سَطر have been published! Campaign complete.")
+        sys.exit(0)
+
+    day = topic["day"]
+    meta_path = OUT_DIR / f"day_{day:02d}.json"
+    mp3_path = OUT_DIR / f"day_{day:02d}.mp3"
+    mp4_path = OUT_DIR / f"day_{day:02d}.mp4"
+
+    if args.stage in ("render", "all"):
+        episode = generate_episode_script(topic)
+        voice_used = synthesize_voiceover(episode["voiceover"], mp3_path)
+        render_video(topic, episode, mp3_path, mp4_path)
+        meta_path.write_text(
+            json.dumps({"day": day, "topic": topic, "episode": episode, "voice": voice_used}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+        gh_out = os.getenv("GITHUB_OUTPUT")
+        if gh_out:
+            with open(gh_out, "a", encoding="utf-8") as fh:
+                fh.write(f"day={day}\n")
+                fh.write(f"mp4_path={mp4_path}\n")
+
+    if args.stage in ("publish", "all"):
+        saved = json.loads(meta_path.read_text(encoding="utf-8"))
+        episode = saved["episode"]
+        yt_url = upload_to_youtube(mp4_path, episode)
+        ig_id = upload_to_instagram(args.video_url, episode["caption"])
+
+        history = load_history()
+        if day not in history["published_days"]:
+            history["published_days"].append(day)
+        history["episodes"].append({
+            "day": day,
+            "formula": topic["formula"],
+            "hook": topic["on_screen_hook"],
+            "voice": saved["voice"],
+            "youtube_url": yt_url,
+            "instagram_media_id": ig_id,
+            "published_at": datetime.now(timezone.utc).isoformat(),
+        })
+        save_history(history)
+        print(f"Day {day:02d} recorded in history.json.")
 
 
 if __name__ == "__main__":

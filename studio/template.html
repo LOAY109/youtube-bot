@@ -1,608 +1,317 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=1080, height=1920, initial-scale=1.0" />
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Amiri:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body {
-      width: 1080px;
-      height: 1920px;
-      overflow: hidden;
-      background: #F4EFE6;
-      color: #141210;
-      font-family: 'IBM Plex Sans Arabic', sans-serif;
-      direction: rtl;
-    }
-
-    :root {
-      --beige: #F4EFE6;
-      --sand: #E6DCCB;
-      --white: #FAF8F4;
-      --black: #141210;
-      --charcoal: #241F1B;
-      --brown-dark: #3F2B1F;
-      --brown-mid: #75533C;
-      --brown-light: #A98970;
-      --line: rgba(63, 43, 31, 0.16);
-    }
-
-    .stage {
-      position: relative;
-      width: 1080px;
-      height: 1920px;
-      overflow: hidden;
-      background: radial-gradient(circle at 50% 25%, #FAF7F2 0%, #F1E9DC 62%, #E5D9C7 100%);
-    }
-
-    .stage.dark-theme {
-      background: radial-gradient(circle at 50% 35%, #231D19 0%, #141210 68%, #0C0A09 100%);
-      color: #FAF8F4;
-    }
-
-    /* خلفية هندسية معمارية متحركة خفيفة */
-    .bg-svg {
-      position: absolute;
-      inset: 0;
-      width: 1080px;
-      height: 1920px;
-      z-index: 1;
-      pointer-events: none;
-    }
-
-    .scene-layer {
-      position: relative;
-      z-index: 10;
-      width: 100%;
-      height: 100%;
-      padding: 150px 84px 160px;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      align-items: center;
-    }
-
-    /* ==================== 1. HERO BRAND SCENE ==================== */
-    .hero-wrap {
-      width: 100%;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-      gap: 54px;
-    }
-
-    .logo-medallion {
-      width: 310px;
-      height: 310px;
-      border-radius: 76px;
-      background: #FAF8F4;
-      border: 2px solid rgba(63, 43, 31, 0.2);
-      box-shadow: 0 36px 90px rgba(36, 26, 18, 0.12), inset 0 2px 0 #FFFFFF;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .pill-stamp {
-      display: inline-flex;
-      align-items: center;
-      gap: 14px;
-      padding: 14px 34px;
-      border-radius: 999px;
-      background: var(--black);
-      color: var(--beige);
-      font-size: 30px;
-      font-weight: 600;
-      letter-spacing: 0.4px;
-    }
-
-    .hero-title {
-      font-family: 'Amiri', serif;
-      font-size: 112px;
-      font-weight: 700;
-      line-height: 1.22;
-      color: var(--black);
-      max-width: 920px;
-    }
-
-    .hero-sub {
-      font-size: 40px;
-      font-weight: 500;
-      color: var(--brown-mid);
-      line-height: 1.55;
-      max-width: 820px;
-    }
-
-    .underline-svg {
-      width: 440px;
-      height: 24px;
-      overflow: visible;
-    }
-
-    /* ==================== 2. DATA METRIC & CHART SCENE ==================== */
-    .metric-wrap {
-      width: 100%;
-      display: flex;
-      flex-direction: column;
-      gap: 56px;
-    }
-
-    .metric-header {
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-    }
-
-    .kicker {
-      font-size: 30px;
-      font-weight: 700;
-      color: var(--brown-mid);
-      display: flex;
-      align-items: center;
-      gap: 14px;
-    }
-    .kicker-line {
-      width: 56px;
-      height: 4px;
-      background: var(--brown-dark);
-      border-radius: 2px;
-    }
-
-    .section-title {
-      font-family: 'Amiri', serif;
-      font-size: 86px;
-      font-weight: 700;
-      line-height: 1.2;
-      color: var(--black);
-    }
-
-    .big-stat-card {
-      background: var(--black);
-      color: var(--white);
-      border-radius: 40px;
-      padding: 58px 54px;
-      display: flex;
-      flex-direction: column;
-      gap: 18px;
-      box-shadow: 0 32px 75px rgba(20, 18, 16, 0.18);
-      border-right: 12px solid var(--brown-light);
-    }
-
-    .big-number {
-      font-size: 148px;
-      font-weight: 700;
-      line-height: 1;
-      color: var(--beige);
-      direction: ltr;
-      text-align: right;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .big-number-label {
-      font-size: 38px;
-      font-weight: 500;
-      color: #D7C7B2;
-    }
-
-    .chart-card {
-      background: var(--white);
-      border: 2px solid var(--line);
-      border-radius: 36px;
-      padding: 46px 46px 40px;
-      box-shadow: 0 22px 55px rgba(36, 26, 18, 0.08);
-      display: flex;
-      flex-direction: column;
-      gap: 32px;
-    }
-
-    .bar-row {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .bar-meta {
-      display: flex;
-      justify-content: space-between;
-      font-size: 32px;
-      font-weight: 700;
-      color: var(--black);
-    }
-    .bar-track {
-      width: 100%;
-      height: 36px;
-      background: var(--sand);
-      border-radius: 12px;
-      overflow: hidden;
-    }
-    .bar-fill {
-      height: 100%;
-      width: 0%;
-      border-radius: 12px;
-      background: linear-gradient(90deg, var(--brown-dark), var(--brown-mid));
-    }
-    .bar-fill.primary {
-      background: linear-gradient(90deg, var(--black), var(--brown-dark));
-    }
-
-    /* ==================== 3. BENTO STACK SCENE ==================== */
-    .bento-wrap {
-      width: 100%;
-      display: flex;
-      flex-direction: column;
-      gap: 44px;
-    }
-
-    .bento-list {
-      display: flex;
-      flex-direction: column;
-      gap: 28px;
-    }
-
-    .bento-card {
-      border-radius: 34px;
-      padding: 42px 44px;
-      display: flex;
-      align-items: center;
-      gap: 34px;
-      border: 2px solid var(--line);
-      background: var(--white);
-      box-shadow: 0 18px 46px rgba(36, 26, 18, 0.07);
-    }
-    .bento-card.sand {
-      background: var(--sand);
-      border-color: rgba(63, 43, 31, 0.22);
-    }
-    .bento-card.dark {
-      background: var(--black);
-      color: var(--white);
-      border-color: var(--brown-mid);
-    }
-
-    .bento-icon {
-      width: 96px;
-      height: 96px;
-      min-width: 96px;
-      border-radius: 26px;
-      background: var(--beige);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      border: 1.5px solid var(--line);
-    }
-    .bento-card.dark .bento-icon {
-      background: #27211D;
-      border-color: rgba(244, 239, 230, 0.2);
-    }
-
-    .bento-text {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .bento-title {
-      font-size: 44px;
-      font-weight: 700;
-      line-height: 1.25;
-    }
-    .bento-desc {
-      font-size: 32px;
-      font-weight: 500;
-      opacity: 0.78;
-      line-height: 1.4;
-    }
-
-    /* ==================== 4. KINETIC FINALE SCENE ==================== */
-    .finale-wrap {
-      width: 100%;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-      gap: 56px;
-    }
-
-    .finale-logo {
-      opacity: 0.92;
-    }
-
-    .finale-quote {
-      font-family: 'Amiri', serif;
-      font-size: 104px;
-      font-weight: 700;
-      line-height: 1.28;
-      color: var(--beige);
-      max-width: 900px;
-    }
-
-    .finale-highlight {
-      display: inline-block;
-      padding: 6px 26px;
-      border-radius: 18px;
-      background: var(--brown-mid);
-      color: #FAF8F4;
-      margin-top: 12px;
-    }
-
-    .finale-cta {
-      padding: 24px 52px;
-      border-radius: 999px;
-      border: 2px solid var(--brown-light);
-      color: var(--beige);
-      font-size: 34px;
-      font-weight: 600;
-      background: rgba(169, 137, 112, 0.12);
-    }
-  </style>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1080, height=1920, initial-scale=1.0" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Amiri:wght@400;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #F5F1EA;
+    --ink: #1A1715;
+    --white: #FFFFFF;
+    --umber: #7C5C43;
+    --bronze: #A67C52;
+    --taupe: #6B6158;
+    --line: rgba(26, 23, 21, 0.14);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: 'IBM Plex Sans Arabic', sans-serif;
+    position: relative;
+  }
+  .paper-bg {
+    position: absolute; inset: 0;
+    background:
+      radial-gradient(circle at 22% 18%, rgba(166, 124, 82, 0.13), transparent 52%),
+      radial-gradient(circle at 80% 78%, rgba(124, 92, 67, 0.10), transparent 55%),
+      var(--bg);
+  }
+  .grid-lines {
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(to left, rgba(26,23,21,0.035) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(26,23,21,0.035) 1px, transparent 1px);
+    background-size: 90px 90px;
+    opacity: 0.7;
+  }
+  .stage {
+    position: absolute;
+    inset: 0;
+    padding: 250px 150px 440px 90px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    transform-origin: center center;
+  }
+  .flash-overlay {
+    position: absolute; inset: 0;
+    background: var(--white);
+    pointer-events: none;
+    opacity: 0;
+  }
+  .brand-mark {
+    position: absolute;
+    top: 130px;
+    right: 90px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    font-family: 'Amiri', serif;
+    font-size: 38px;
+    font-weight: 700;
+    color: var(--ink);
+    letter-spacing: 0.5px;
+  }
+  .brand-dot {
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    background: var(--umber);
+  }
+  .day-tag {
+    position: absolute;
+    top: 138px;
+    left: 90px;
+    font-size: 24px;
+    font-weight: 600;
+    color: var(--taupe);
+    letter-spacing: 1px;
+  }
+  .eyebrow {
+    display: inline-block;
+    align-self: flex-start;
+    padding: 10px 24px;
+    border-radius: 999px;
+    background: rgba(124, 92, 67, 0.12);
+    color: var(--umber);
+    font-size: 28px;
+    font-weight: 600;
+    margin-bottom: 34px;
+  }
+  .hook-title {
+    font-family: 'Amiri', serif;
+    font-size: 98px;
+    line-height: 1.18;
+    font-weight: 700;
+    color: var(--ink);
+    margin-bottom: 42px;
+  }
+  .hero-stat {
+    font-family: 'IBM Plex Sans Arabic', sans-serif;
+    font-size: 112px;
+    font-weight: 700;
+    color: var(--umber);
+    line-height: 1.05;
+    margin-bottom: 28px;
+    direction: ltr;
+    text-align: right;
+  }
+  .body-card {
+    background: var(--white);
+    border-radius: 32px;
+    padding: 48px 46px;
+    box-shadow: 0 24px 60px rgba(26, 23, 21, 0.08);
+    border: 1px solid var(--line);
+  }
+  .body-kicker {
+    font-size: 26px;
+    font-weight: 600;
+    color: var(--umber);
+    margin-bottom: 18px;
+  }
+  .body-headline {
+    font-family: 'Amiri', serif;
+    font-size: 74px;
+    line-height: 1.28;
+    font-weight: 700;
+    color: var(--ink);
+    margin-bottom: 26px;
+  }
+  .body-detail {
+    font-size: 38px;
+    line-height: 1.55;
+    color: var(--taupe);
+    font-weight: 500;
+  }
+  .fan-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    margin-top: 10px;
+  }
+  .fan-card {
+    background: var(--white);
+    border-radius: 24px;
+    padding: 30px 36px;
+    border: 1px solid var(--line);
+    box-shadow: 0 14px 36px rgba(26, 23, 21, 0.06);
+    display: flex;
+    align-items: center;
+    gap: 24px;
+  }
+  .fan-num {
+    width: 62px; height: 62px;
+    border-radius: 16px;
+    background: var(--ink);
+    color: var(--bg);
+    font-size: 30px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .fan-text {
+    font-size: 36px;
+    font-weight: 600;
+    color: var(--ink);
+    line-height: 1.35;
+  }
+  .redacted-box {
+    background: var(--ink);
+    color: var(--bg);
+    border-radius: 26px;
+    padding: 38px 42px;
+    font-family: 'Amiri', serif;
+    font-size: 62px;
+    font-weight: 700;
+    position: relative;
+    overflow: hidden;
+  }
+  .redacted-veil {
+    position: absolute; inset: 0;
+    background: linear-gradient(110deg, #2B2521, #4A3B31);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--bg);
+    font-family: 'IBM Plex Sans Arabic', sans-serif;
+    font-size: 32px;
+    font-weight: 600;
+    letter-spacing: 1px;
+  }
+  .cta-card {
+    background: var(--ink);
+    color: var(--bg);
+    border-radius: 34px;
+    padding: 58px 50px;
+    box-shadow: 0 30px 70px rgba(26, 23, 21, 0.18);
+  }
+  .cta-card .cta-label {
+    color: var(--bronze);
+    font-size: 28px;
+    font-weight: 600;
+    margin-bottom: 20px;
+  }
+  .cta-card .cta-title {
+    font-family: 'Amiri', serif;
+    font-size: 76px;
+    line-height: 1.25;
+    font-weight: 700;
+    margin-bottom: 28px;
+  }
+  .cta-card .cta-handle {
+    font-size: 32px;
+    color: rgba(245, 241, 234, 0.78);
+    direction: ltr;
+    text-align: right;
+  }
+</style>
 </head>
 <body>
-  <div class="stage" id="stage">
-    <!-- خلفية هندسية متحركة ناعمة -->
-    <svg class="bg-svg" viewBox="0 0 1080 1920" fill="none">
-      <g id="bgRings" opacity="0.22">
-        <circle cx="540" cy="760" r="340" stroke="#75533C" stroke-width="1.5" stroke-dasharray="10 14"/>
-        <circle cx="540" cy="760" r="520" stroke="#3F2B1F" stroke-width="1" stroke-dasharray="4 16"/>
-        <circle cx="540" cy="760" r="710" stroke="#A98970" stroke-width="1"/>
-      </g>
-      <rect x="44" y="44" width="992" height="1832" rx="28" stroke="#75533C" stroke-opacity="0.22" stroke-width="1.5"/>
-    </svg>
+  <div class="paper-bg"></div>
+  <div class="grid-lines"></div>
+  <div class="brand-mark"><span class="brand-dot"></span><span>سَطر</span></div>
+  <div class="day-tag" id="dayTag">DAY 01 / 30</div>
+  <div class="stage" id="stage"></div>
+  <div class="flash-overlay" id="flash"></div>
 
-    <div class="scene-layer" id="sceneLayer"></div>
-  </div>
+<script>
+function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
+function easeOutQuart(x) { return 1 - Math.pow(1 - clamp(x, 0, 1), 4); }
+function easeOutCubic(x) { return 1 - Math.pow(1 - clamp(x, 0, 1), 3); }
 
-  <script>
-    let SCENE = null;
+window.renderAt = function(t, totalDuration, data) {
+  const stage = document.getElementById('stage');
+  const flash = document.getElementById('flash');
+  const dayTag = document.getElementById('dayTag');
+  dayTag.textContent = `DAY ${String(data.day).padStart(2, '0')} / 30`;
 
-    function spring(t) {
-      if (t <= 0) return 0;
-      if (t >= 1) return 1;
-      return 1 - Math.exp(-7.5 * t) * Math.cos(9.5 * t);
+  const punchP = easeOutQuart(t / 0.42);
+  const scale = t < 0.45 ? (1.26 - 0.26 * punchP) : (1.0 + Math.sin(t * 1.4) * 0.006);
+  stage.style.transform = `scale(${scale.toFixed(4)})`;
+  flash.style.opacity = t < 0.22 ? (0.45 * (1 - t / 0.22)).toFixed(3) : '0';
+
+  const scenes = data.scenes || [];
+  const hookEnd = 3.2;
+  const ctaStart = Math.max(totalDuration - 4.2, hookEnd + 6.0);
+
+  if (t < hookEnd) {
+    const p = easeOutCubic(t / 1.4);
+    let extra = '';
+    if (data.archetype === 'counter_explosion') {
+      const shake = (t > 1.3 && t < 1.6) ? Math.sin(t * 95) * 8 : 0;
+      extra = `<div class="hero-stat" style="transform:translateX(${shake.toFixed(1)}px) scale(${(0.92 + 0.08 * p).toFixed(3)})">${data.stat}</div>`;
+    } else if (data.archetype === 'redacted_secret') {
+      const revealP = easeOutQuart((t - 1.35) / 0.55);
+      const veilX = revealP * 105;
+      extra = `
+        <div class="redacted-box">
+          <span>${data.stat}</span>
+          <div class="redacted-veil" style="transform:translateX(${veilX.toFixed(1)}%); opacity:${(1 - revealP).toFixed(3)}">الرقم المخفي</div>
+        </div>`;
+    } else {
+      const items = (data.hook_cards || [data.stat, 'الخطوة الأولى', 'النتيجة الفعلية']).slice(0, 3);
+      extra = `<div class="fan-wrap">` + items.map((txt, i) => {
+        const cp = easeOutQuart((t - i * 0.14) / 0.45);
+        const ty = (1 - cp) * 45;
+        return `<div class="fan-card" style="opacity:${cp.toFixed(3)}; transform:translateY(${ty.toFixed(1)}px)">
+          <div class="fan-num">${i + 1}</div>
+          <div class="fan-text">${txt}</div>
+        </div>`;
+      }).join('') + `</div>`;
     }
+    stage.innerHTML = `
+      <div class="eyebrow">${data.formula_ar || 'فكرة اليوم'}</div>
+      <div class="hook-title">${data.on_screen_hook}</div>
+      ${extra}
+    `;
+    return;
+  }
 
-    function easeOutCubic(t) {
-      if (t <= 0) return 0;
-      if (t >= 1) return 1;
-      return 1 - Math.pow(1 - t, 3);
-    }
+  if (t >= ctaStart) {
+    const cp = easeOutCubic((t - ctaStart) / 0.45);
+    stage.innerHTML = `
+      <div class="cta-card" style="opacity:${cp.toFixed(3)}; transform:translateY(${((1 - cp) * 32).toFixed(1)}px)">
+        <div class="cta-label">سَطر — كل يوم في 35 ثانية</div>
+        <div class="cta-title">${data.cta}</div>
+        <div class="cta-handle">@satr.sa0</div>
+      </div>
+    `;
+    return;
+  }
 
-    function getBrandLogoSVG(brand, darkBg = false) {
-      const ink = darkBg ? '#F4EFE6' : '#141210';
-      const warm = darkBg ? '#C8A98E' : '#75533C';
-      const b = (brand || 'ai').toLowerCase();
+  const bodyDur = ctaStart - hookEnd;
+  const count = Math.max(scenes.length, 1);
+  const idx = Math.min(count - 1, Math.floor(((t - hookEnd) / bodyDur) * count));
+  const localT = (t - hookEnd) - idx * (bodyDur / count);
+  const bp = easeOutCubic(localT / 0.35);
+  const sc = scenes[idx] || { kicker: 'الخلاصة', headline: data.on_screen_hook, detail: data.topic };
 
-      if (b.includes('claude') || b.includes('anthropic')) {
-        // شعار كلود/أنثروبيك الإشعاعي الدافئ
-        let rays = '';
-        for (let i = 0; i < 12; i++) {
-          const deg = i * 30;
-          rays += `<rect x="92" y="16" width="16" height="58" rx="8" fill="${warm}" transform="rotate(${deg} 100 100)"/>`;
-        }
-        return `<svg viewBox="0 0 200 200" width="185" height="185">${rays}<circle cx="100" cy="100" r="24" fill="${ink}"/></svg>`;
-      }
-      if (b.includes('openai') || b.includes('gpt')) {
-        return `<svg viewBox="0 0 200 200" width="185" height="185" fill="none">
-          <g stroke="${ink}" stroke-width="12" stroke-linecap="round">
-            <circle cx="100" cy="64" r="34"/><circle cx="131" cy="82" r="34"/><circle cx="131" cy="118" r="34"/>
-            <circle cx="100" cy="136" r="34"/><circle cx="69" cy="118" r="34"/><circle cx="69" cy="82" r="34"/>
-          </g>
-          <circle cx="100" cy="100" r="18" fill="${warm}"/>
-        </svg>`;
-      }
-      if (b.includes('google') || b.includes('gemini')) {
-        return `<svg viewBox="0 0 200 200" width="185" height="185" fill="none">
-          <path d="M100 18 C105 72 128 95 182 100 C128 105 105 128 100 182 C95 128 72 105 18 100 C72 95 95 72 100 18 Z" fill="${ink}"/>
-          <path d="M100 48 C103 82 118 97 152 100 C118 103 103 118 100 152 C97 118 82 103 48 100 C82 97 97 82 100 48 Z" fill="${warm}"/>
-        </svg>`;
-      }
-      if (b.includes('microsoft')) {
-        return `<svg viewBox="0 0 200 200" width="170" height="170">
-          <rect x="24" y="24" width="68" height="68" rx="12" fill="${ink}"/>
-          <rect x="108" y="24" width="68" height="68" rx="12" fill="${warm}"/>
-          <rect x="24" y="108" width="68" height="68" rx="12" fill="${warm}"/>
-          <rect x="108" y="108" width="68" height="68" rx="12" fill="${ink}"/>
-        </svg>`;
-      }
-      if (b.includes('meta') || b.includes('llama')) {
-        return `<svg viewBox="0 0 220 140" width="195" height="130" fill="none">
-          <path d="M35 95 C35 45 72 25 98 65 L122 100 C148 135 185 115 185 70 C185 25 148 25 122 65 L98 100 C72 135 35 125 35 95 Z" stroke="${ink}" stroke-width="18" stroke-linecap="round"/>
-        </svg>`;
-      }
-      // شعار ذكاء اصطناعي هندسي فاخر افتراضي
-      return `<svg viewBox="0 0 200 200" width="185" height="185" fill="none">
-        <polygon points="100,18 172,60 172,140 100,182 28,140 28,60" stroke="${ink}" stroke-width="10" fill="none"/>
-        <circle cx="100" cy="100" r="30" fill="${warm}"/>
-        <circle cx="100" cy="18" r="10" fill="${ink}"/><circle cx="172" cy="140" r="10" fill="${ink}"/><circle cx="28" cy="140" r="10" fill="${ink}"/>
-      </svg>`;
-    }
-
-    function getSmallIconSVG(idx, darkCard = false) {
-      const stroke = darkCard ? '#F4EFE6' : '#3F2B1F';
-      const icons = [
-        `<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`,
-        `<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/></svg>`,
-        `<svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>`
-      ];
-      return icons[idx % icons.length];
-    }
-
-    window.setupScene = function(data) {
-      SCENE = data;
-      const stage = document.getElementById('stage');
-      const layer = document.getElementById('sceneLayer');
-      stage.className = data.scene_type === 'kinetic_finale' ? 'stage dark-theme' : 'stage';
-      layer.innerHTML = '';
-
-      if (data.scene_type === 'hero_brand') {
-        layer.innerHTML = `
-          <div class="hero-wrap">
-            <div class="logo-medallion" id="heroLogo">${getBrandLogoSVG(data.brand, false)}</div>
-            <div class="pill-stamp" id="heroPill">${data.badge || 'تحديث الذكاء الاصطناعي'}</div>
-            <div class="hero-title" id="heroTitle">${data.headline || ''}</div>
-            <svg class="underline-svg" viewBox="0 0 440 24">
-              <path id="brushPath" d="M 10 14 Q 220 2 430 14" stroke="#75533C" stroke-width="10" stroke-linecap="round" fill="none" stroke-dasharray="450" stroke-dashoffset="450"/>
-            </svg>
-            <div class="hero-sub" id="heroSub">${data.subtext || ''}</div>
-          </div>`;
-      } else if (data.scene_type === 'data_metric') {
-        const bars = data.chart_bars || [
-          { label: 'الأداء الجديد', value: 92, display: '92%' },
-          { label: 'الجيل السابق', value: 58, display: '58%' },
-          { label: 'متوسط السوق', value: 44, display: '44%' }
-        ];
-        const barsHtml = bars.map((b, i) => `
-          <div class="bar-row">
-            <div class="bar-meta"><span>${b.label}</span><span id="barVal-${i}">${b.display}</span></div>
-            <div class="bar-track"><div class="bar-fill ${i === 0 ? 'primary' : ''}" id="barFill-${i}" data-target="${b.value}"></div></div>
-          </div>`).join('');
-
-        layer.innerHTML = `
-          <div class="metric-wrap">
-            <div class="metric-header" id="metricHead">
-              <div class="kicker"><span class="kicker-line"></span><span>${data.badge || 'الأرقام تتحدث'}</span></div>
-              <div class="section-title">${data.headline || ''}</div>
-            </div>
-            <div class="big-stat-card" id="bigStatCard">
-              <div class="big-number" id="bigNumber">${data.metric_value || '10x'}</div>
-              <div class="big-number-label">${data.metric_label || data.subtext || ''}</div>
-            </div>
-            <div class="chart-card" id="chartCard">${barsHtml}</div>
-          </div>`;
-      } else if (data.scene_type === 'bento_stack') {
-        const items = data.bento_items || [
-          { title: 'سرعة استجابة مضاعفة', desc: 'معالجة فورية للمهام المعقدة' },
-          { title: 'تكلفة تشغيل أقل', desc: 'كفاءة عالية للمطورين والشركات' },
-          { title: 'دقة استنتاج متقدمة', desc: 'قفزة نوعية في التحليل والبرمجة' }
-        ];
-        const styles = ['', 'sand', 'dark'];
-        const cardsHtml = items.slice(0, 3).map((it, i) => `
-          <div class="bento-card ${styles[i]}" id="bento-${i}">
-            <div class="bento-icon">${getSmallIconSVG(i, i === 2)}</div>
-            <div class="bento-text">
-              <div class="bento-title">${it.title}</div>
-              <div class="bento-desc">${it.desc}</div>
-            </div>
-          </div>`).join('');
-
-        layer.innerHTML = `
-          <div class="bento-wrap">
-            <div class="metric-header" id="bentoHead">
-              <div class="kicker"><span class="kicker-line"></span><span>${data.badge || 'أبرز التحولات'}</span></div>
-              <div class="section-title">${data.headline || ''}</div>
-            </div>
-            <div class="bento-list">${cardsHtml}</div>
-          </div>`;
-      } else {
-        layer.innerHTML = `
-          <div class="finale-wrap">
-            <div class="finale-logo" id="finaleLogo">${getBrandLogoSVG(data.brand, true)}</div>
-            <div class="finale-quote" id="finaleQuote">
-              <div>${data.headline || ''}</div>
-              <span class="finale-highlight" id="finaleHighlight">${data.highlight_phrase || 'المستقبل يبدأ الآن'}</span>
-            </div>
-            <div class="finale-cta" id="finaleCta">${data.subtext || 'شاركنا رأيك في التعليقات'}</div>
-          </div>`;
-      }
-    };
-
-    window.renderAt = function(t) {
-      if (!SCENE) return;
-      const dur = Math.max(SCENE.duration || 6, 1);
-      const p = Math.max(0, Math.min(1, t / dur));
-
-      // دوران ناعم للخلفية الهندسية في كل المشاهد
-      const rings = document.getElementById('bgRings');
-      if (rings) {
-        rings.setAttribute('transform', `rotate(${(t * 4.5).toFixed(2)} 540 760)`);
-      }
-
-      if (SCENE.scene_type === 'hero_brand') {
-        const sLogo = spring(Math.min(1, t / 0.7));
-        const logo = document.getElementById('heroLogo');
-        if (logo) {
-          const floatY = Math.sin(t * 2.2) * 8;
-          logo.style.transform = `scale(${(0.55 + 0.45 * sLogo).toFixed(4)}) translateY(${floatY.toFixed(1)}px)`;
-          logo.style.opacity = Math.min(1, t / 0.25);
-        }
-        const sPill = easeOutCubic(Math.min(1, Math.max(0, (t - 0.2) / 0.4)));
-        const pill = document.getElementById('heroPill');
-        if (pill) {
-          pill.style.opacity = sPill;
-          pill.style.transform = `translateY(${((1 - sPill) * 26).toFixed(1)}px)`;
-        }
-        const sTitle = spring(Math.min(1, Math.max(0, (t - 0.35) / 0.65)));
-        const title = document.getElementById('heroTitle');
-        if (title) {
-          title.style.opacity = Math.min(1, Math.max(0, (t - 0.35) / 0.3));
-          title.style.transform = `translateY(${((1 - sTitle) * 44).toFixed(1)}px)`;
-        }
-        const brushP = easeOutCubic(Math.min(1, Math.max(0, (t - 0.7) / 0.7)));
-        const brush = document.getElementById('brushPath');
-        if (brush) brush.style.strokeDashoffset = (450 * (1 - brushP)).toFixed(1);
-
-        const sSub = easeOutCubic(Math.min(1, Math.max(0, (t - 0.9) / 0.5)));
-        const sub = document.getElementById('heroSub');
-        if (sub) {
-          sub.style.opacity = sSub;
-          sub.style.transform = `translateY(${((1 - sSub) * 24).toFixed(1)}px)`;
-        }
-      } else if (SCENE.scene_type === 'data_metric') {
-        const sHead = easeOutCubic(Math.min(1, t / 0.45));
-        const head = document.getElementById('metricHead');
-        if (head) {
-          head.style.opacity = sHead;
-          head.style.transform = `translateY(${((1 - sHead) * 30).toFixed(1)}px)`;
-        }
-        const sStat = spring(Math.min(1, Math.max(0, (t - 0.25) / 0.65)));
-        const stat = document.getElementById('bigStatCard');
-        if (stat) {
-          stat.style.opacity = Math.min(1, Math.max(0, (t - 0.25) / 0.25));
-          stat.style.transform = `scale(${(0.9 + 0.1 * sStat).toFixed(4)})`;
-        }
-        // تحريك أعمدة الرسم البياني تدريجياً
-        const bars = SCENE.chart_bars || [];
-        bars.forEach((b, i) => {
-          const bp = easeOutCubic(Math.min(1, Math.max(0, (t - (0.65 + i * 0.25)) / 0.85)));
-          const fill = document.getElementById(`barFill-${i}`);
-          if (fill) fill.style.width = `${(b.value * bp).toFixed(1)}%`;
-        });
-      } else if (SCENE.scene_type === 'bento_stack') {
-        const sHead = easeOutCubic(Math.min(1, t / 0.45));
-        const head = document.getElementById('bentoHead');
-        if (head) {
-          head.style.opacity = sHead;
-          head.style.transform = `translateY(${((1 - sHead) * 28).toFixed(1)}px)`;
-        }
-        for (let i = 0; i < 3; i++) {
-          const card = document.getElementById(`bento-${i}`);
-          if (!card) continue;
-          const cp = spring(Math.min(1, Math.max(0, (t - (0.3 + i * 0.45)) / 0.65)));
-          card.style.opacity = Math.min(1, Math.max(0, (t - (0.3 + i * 0.45)) / 0.25));
-          card.style.transform = `translateX(${((1 - cp) * 70).toFixed(1)}px)`;
-        }
-      } else {
-        const sLogo = spring(Math.min(1, t / 0.7));
-        const logo = document.getElementById('finaleLogo');
-        if (logo) {
-          logo.style.transform = `scale(${(0.7 + 0.3 * sLogo).toFixed(4)}) rotate(${(t * 6).toFixed(1)}deg)`;
-          logo.style.opacity = Math.min(1, t / 0.3);
-        }
-        const sQuote = easeOutCubic(Math.min(1, Math.max(0, (t - 0.3) / 0.55)));
-        const quote = document.getElementById('finaleQuote');
-        if (quote) {
-          quote.style.opacity = sQuote;
-          quote.style.transform = `translateY(${((1 - sQuote) * 36).toFixed(1)}px)`;
-        }
-        const sCta = spring(Math.min(1, Math.max(0, (t - 0.85) / 0.6)));
-        const cta = document.getElementById('finaleCta');
-        if (cta) {
-          cta.style.opacity = Math.min(1, Math.max(0, (t - 0.85) / 0.3));
-          cta.style.transform = `scale(${(0.85 + 0.15 * sCta).toFixed(4)})`;
-        }
-      }
-    };
-  </script>
+  stage.innerHTML = `
+    <div class="body-card" style="opacity:${(0.15 + 0.85 * bp).toFixed(3)}; transform:translateY(${((1 - bp) * 28).toFixed(1)}px)">
+      <div class="body-kicker">${sc.kicker || ('النقطة ' + (idx + 1))}</div>
+      <div class="body-headline">${sc.headline}</div>
+      <div class="body-detail">${sc.detail || ''}</div>
+    </div>
+  `;
+};
+</script>
 </body>
 </html>
