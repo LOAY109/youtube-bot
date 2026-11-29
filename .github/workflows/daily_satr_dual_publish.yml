@@ -1,97 +1,11 @@
-name: Satr Daily Dual Publisher (Instagram Reels + YouTube Shorts)
+name: Satr Daily Dual Publisher (PAUSED)
 
+# تم إيقاف التشغيل التلقائي بالكامل بناءً على طلب المستخدم
 on:
-  schedule:
-    # يوميًا الساعة 6:00 مساءً بتوقيت السعودية (15:00 UTC)
-    - cron: '0 15 * * *'
   workflow_dispatch:
-    inputs:
-      day_override:
-        description: 'رقم اليوم للتجربة اليدوية (اتركه فارغًا لاختيار اليوم التالي تلقائيًا)'
-        required: false
-        default: ''
-
-permissions:
-  contents: write
 
 jobs:
-  produce-and-publish:
+  paused:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-
     steps:
-      - name: 1. Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: 2. Install FFmpeg
-        run: |
-          if ! command -v ffmpeg >/dev/null 2>&1; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq --no-install-recommends ffmpeg
-          fi
-
-      - name: 3. Set up Python 3.11
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-          cache: 'pip'
-
-      - name: 4. Install Python Dependencies & Chromium
-        run: |
-          python -m pip install --upgrade pip -q
-          pip install -r requirements.txt -q
-          playwright install chromium
-
-      - name: 5. Render Daily Editorial Reel/Short (ElevenLabs v4 / Fish Audio + Playwright)
-        id: render
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
-          ELEVENLABS_VOICE_ID: ${{ secrets.ELEVENLABS_VOICE_ID }}
-          FISH_AUDIO_API_KEY: ${{ secrets.FISH_AUDIO_API_KEY }}
-          FISH_AUDIO_VOICE_ID: ${{ secrets.FISH_AUDIO_VOICE_ID }}
-          FISH_AUDIO_MODEL: ${{ secrets.FISH_AUDIO_MODEL }}
-        run: |
-          if [ -n "${{ github.event.inputs.day_override }}" ]; then
-            python main.py --stage render --day "${{ github.event.inputs.day_override }}"
-          else
-            python main.py --stage render
-          fi
-
-      - name: 6. Host MP4 via GitHub Release for Instagram API
-        id: release
-        if: steps.render.outputs.mp4_path != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          DAY="${{ steps.render.outputs.day }}"
-          MP4="${{ steps.render.outputs.mp4_path }}"
-          TAG="satr-day-${DAY}-$(date +%s)"
-          gh release create "$TAG" "$MP4" --title "Satr Day ${DAY}" --notes "Automated release asset for Instagram Reels publishing"
-          ASSET_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}/$(basename "$MP4")"
-          echo "video_url=${ASSET_URL}" >> "$GITHUB_OUTPUT"
-
-      - name: 7. Publish Same Video to YouTube Shorts & Instagram Reels (@satr.sa0)
-        if: steps.render.outputs.mp4_path != ''
-        env:
-          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
-          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
-          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
-          COMPOSIO_API_KEY: ${{ secrets.COMPOSIO_API_KEY }}
-          COMPOSIO_USER_ID: ${{ secrets.COMPOSIO_USER_ID }}
-          IG_USER_ID: ${{ secrets.IG_USER_ID }}
-          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
-        run: |
-          if [ -n "${{ github.event.inputs.day_override }}" ]; then
-            python main.py --stage publish --day "${{ github.event.inputs.day_override }}" --video-url "${{ steps.release.outputs.video_url }}"
-          else
-            python main.py --stage publish --video-url "${{ steps.release.outputs.video_url }}"
-          fi
-
-      - name: 8. Commit Updated History (Prevent Duplicates)
-        run: |
-          git config --local user.email "actions@github.com"
-          git config --local user.name "Satr Auto Studio"
-          git add history.json || true
-          git diff --staged --quiet || git commit -m "chore: record published Satr episode [skip ci]"
-          git push || true
+      - run: echo "Automatic workflow is paused."
